@@ -28,9 +28,14 @@ ALLOWED_HOSTS = os.environ.get(
 ).split(',')
 
 CSRF_TRUSTED_ORIGINS = [
+    'http://127.0.0.1:8000',
+    'http://localhost:8000',
+    'http://192.168.10.6:8000',
+    'http://192.168.88.6:8000',
     'http://127.0.0.1:8001',
     'http://localhost:8001',
     'http://192.168.10.6:8001',
+    'http://192.168.88.6:8001',
 ]
 
 # Чтобы Django доверял заголовкам от Nginx
@@ -63,7 +68,7 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [BASE_DIR / 'templates'],  # Добавлена папка для общих шаблонов
+        "DIRS": [BASE_DIR / 'templates'],  # папка для общих шаблонов
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
