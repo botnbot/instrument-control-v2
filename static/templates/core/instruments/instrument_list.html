@@ -40,7 +40,7 @@
         <th>Статус</th>
         <th>Цена</th>
         <th>Кому выдан</th>
-        <th>Всего в ремонте</th>
+        <th>Суммарная продолжительность ремонтов</th>
         {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
         <th>Действия</th>
         {% endif %}
