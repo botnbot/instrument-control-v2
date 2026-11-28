@@ -27,40 +27,53 @@
     </style>
 </head>
 <body>
-<!-- Навигационная панель -->
+
 <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-0">
-    <div class="container">
+    <div class="container-fluid">
         <a class="navbar-brand d-flex align-items-center" href="{% url 'core:instrument_list' %}">
             <img src="{% static 'images/logo.png' %}" alt="Логотип" height="30" class="me-2">
             🛠️ Учёт инструментов
         </a>
-        <div class="navbar-nav">
-            <a class="nav-link" href="/">Инструменты</a>
-            <a class="nav-link" href="{% url 'core:repairer_list' %}">Ремонтники</a>
-            <a class="nav-link" href="{% url 'core:repair_list' %}">Ремонты</a>
-            <a class="nav-link" href="{% url 'core:relocation_list' %}">Перемещения</a>
-            {% if user.is_authenticated %}
-                {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
-                    <a class="nav-link" href="{% url 'core:issue_instrument' %}">Выдача</a>
-                    <a class="nav-link" href="{% url 'core:return_instrument' %}">Сдача</a>
-                    <a class="nav-link text-warning" href="{% url 'backup_view' %}">Бэкап</a>
+
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse" id="navbarNav">
+            <!-- Основные ссылки (слева) -->
+            <ul class="navbar-nav me-auto">
+                <li class="nav-item"><a class="nav-link" href="/">Инструменты</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'core:repairer_list' %}">Ремонтники</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'core:repair_list' %}">Ремонты</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'core:relocation_list' %}">Перемещения</a></li>
+
+                {% if user.is_authenticated %}
+                    {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
+                        <li class="nav-item"><a class="nav-link" href="{% url 'core:issue_instrument' %}">Выдача</a></li>
+                        <li class="nav-item"><a class="nav-link" href="{% url 'core:return_instrument' %}">Сдача</a></li>
+                        <li class="nav-item"><a class="nav-link text-warning" href="{% url 'backup_view' %}">Бэкап</a></li>
+                    {% endif %}
                 {% endif %}
-            {% endif %}
-            {% if user.is_authenticated %}
-               <div class="text-white text-end" style="line-height: 1.2;">
-    <div class="small">Вы вошли как:</div>
-    <div class="fw-bold fs-5">{{ user.first_name }} {{ user.last_name }}</div>
-    <div class="small text-muted">{{ user.position|default:"Должность не указана" }}</div>
-</div>
-                <form method="post" action="{% url 'logout' %}" class="d-inline">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-outline-light btn-sm">Выйти</button>
-                </form>
-          {% else %}
-    <a class="btn btn-outline-light btn-sm me-3" href="{% url 'rfid_login' %}">Войти по карте</a>
-    <a class="btn btn-outline-light btn-sm me-3" href="{% url 'login_password' %}">Войти по паролю</a>
-    <a class="btn btn-success btn-sm" href="{% url 'register' %}">Регистрация</a>
-{% endif %}
+            </ul>
+
+            <!-- Блок авторизации (справа) -->
+            <div class="d-flex align-items-center">
+                {% if user.is_authenticated %}
+                    <div class="text-white text-end me-3" style="line-height: 1.2;">
+                        <div class="small text-muted">Вы вошли как:</div>
+                        <div class="fw-bold fs-6">{{ user.first_name }} {{ user.last_name }}</div>
+                        <div class="small text-warning">{{ user.position|default:"Должность не указана" }}</div>
+                    </div>
+                    <form method="post" action="{% url 'logout' %}" class="d-inline m-0">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-outline-light btn-sm">Выйти</button>
+                    </form>
+                {% else %}
+                    <a class="btn btn-outline-light btn-sm me-2" href="{% url 'rfid_login' %}">Войти по карте</a>
+                    <a class="btn btn-outline-light btn-sm me-2" href="{% url 'login_password' %}">Войти по паролю</a>
+                    <a class="btn btn-success btn-sm" href="{% url 'register' %}">Регистрация</a>
+                {% endif %}
+            </div>
         </div>
     </div>
 </nav>
