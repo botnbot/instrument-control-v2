@@ -28,6 +28,7 @@ ALLOWED_HOSTS = os.environ.get(
 ).split(',')
 
 CSRF_TRUSTED_ORIGINS = [
+    'http://192.168.88.6',
     'http://127.0.0.1:8000',
     'http://localhost:8000',
     'http://192.168.10.6:8000',
@@ -109,11 +110,11 @@ USE_I18N = True
 USE_TZ = True
 
 # Static files (CSS, JavaScript, Images)
-STATIC_URL = "static/"
+STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']  # Папка для CSS/JS (Bootstrap)
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
-MEDIA_URL = '/instruments/media/'
+MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 BACKUP_ROOT = BASE_DIR / '.backups'
 
