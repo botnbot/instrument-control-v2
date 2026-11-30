@@ -57,7 +57,7 @@ class Instrument(models.Model):
         null=True,
         blank=True,
         related_name='assigned_instruments',
-        verbose_name="Выдан"
+        verbose_name="Кому выдан"
     )
 
     def save(self, *args, **kwargs):
@@ -106,6 +106,7 @@ class Repairer(models.Model):
     address = models.CharField(max_length=300, verbose_name="Адрес", blank=True, null=True)
     phone = models.CharField(max_length=20, verbose_name="Телефон", blank=True, null=True)
     contact_person = models.CharField(max_length=100, verbose_name="Контактное лицо", blank=True, null=True)
+    reqizites = models.CharField(max_length=300, verbose_name="Реквизиты", blank=True, null=True)
     email = models.EmailField(verbose_name="Email", blank=True, null=True)
     comment = models.CharField(max_length=300, verbose_name="Комментарий", blank=True, null=True)
 
@@ -130,7 +131,7 @@ class Repair(models.Model):
 
     @property
     def duration(self):
-        if self.date_of_receipt_from_repair:
+        if self.date_of_receipt_from_repair and self.date_of_delivery_for_repair:
             return (self.date_of_receipt_from_repair - self.date_of_delivery_for_repair).days
         return None
 
@@ -149,6 +150,7 @@ class Relocation(models.Model):
     comment = models.CharField(max_length=255, verbose_name="Комментарий", blank=True)
     location = models.CharField(max_length=255, verbose_name="Куда перемещен")
     date = models.DateField(auto_now_add=True, verbose_name="Дата перемещения")
+    return_at = models.DateField(verbose_name="Дата возврата", null=True, blank=True)
 
     def clean(self):
         if self.instrument and self.instrument.status == Instrument.STATUS_RELOCATED and not self.comment:
@@ -159,8 +161,12 @@ class Relocation(models.Model):
         verbose_name_plural = 'Перемещения'
 
     def __str__(self):
-        return f"{self.instrument.name} -> {self.location}"
+        return f"{self.instrument.name} перемещен {self.location}"
 
+    @property
+    def is_returned(self):
+        """Проверяет, возвращен ли инструмент на склад"""
+        return self.return_at is not None
 
 class WriteOff(models.Model):
     instrument = models.ForeignKey(Instrument, on_delete=models.CASCADE, related_name='write_offs',
