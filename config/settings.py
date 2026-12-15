@@ -20,12 +20,12 @@ TIMECONTROL_URL = os.environ.get('TIMECONTROL_URL', 'http://127.0.0.1:5053/api')
 TIMECONTROL_USER = os.environ.get('TIMECONTROL_USER', '')
 TIMECONTROL_PASSWORD = os.environ.get('TIMECONTROL_PASSWORD', '')
 
+# ALLOWED_HOSTS = os.environ.get(
+#     'ALLOWED_HOSTS',
+#     'localhost,127.0.0.1'
+# ).split(',')
+ALLOWED_HOSTS = ['*']
 
-
-ALLOWED_HOSTS = os.environ.get(
-    'ALLOWED_HOSTS',
-    'localhost,127.0.0.1'
-).split(',')
 
 CSRF_TRUSTED_ORIGINS = [
     'http://192.168.88.6',
