@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -19,6 +20,8 @@ from django.views.generic import ListView, CreateView, DetailView, UpdateView, D
 from .forms import InstrumentForm, RepairerForm, RepairForm, RelocationForm
 from .models import Instrument, Repairer, Repair, Relocation, WriteOff
 from .services.timecontrol import sync_users_from_timecontrol
+from django.contrib.admin.views.decorators import staff_member_required
+from django.db.models import Count
 
 User = get_user_model()
 
@@ -622,3 +625,31 @@ def sync_timecontrol_view(request):
 
     # Для GET-запроса просто рендерим страницу
     return render(request, 'core/sync_timecontrol.html')
+
+
+@staff_member_required
+def duplicate_cards_view(request):
+    # Находим все карты, которые встречаются более одного раза
+    duplicate_cards = (
+        User.objects
+        .exclude(rfid_card__isnull=True)
+        .exclude(rfid_card='')
+        .values('rfid_card')
+        .annotate(count=Count('id'))
+        .filter(count__gt=1)
+        .order_by('-count')
+    )
+
+    # Для каждой дублирующейся карты собираем список пользователей
+    results = []
+    for item in duplicate_cards:
+        users = User.objects.filter(rfid_card=item['rfid_card']).values(
+            'id', 'username', 'last_name', 'first_name', 'is_active'
+        )
+        results.append({
+            'card': item['rfid_card'],
+            'count': item['count'],
+            'users': users
+        })
+
+    return render(request, 'core/duplicate_cards.html', {'results': results})
