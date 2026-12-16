@@ -116,7 +116,6 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
-BACKUP_ROOT = BASE_DIR / '.backups'
 
 AUTH_USER_MODEL = 'user.User'
 
