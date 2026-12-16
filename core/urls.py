@@ -1,5 +1,4 @@
 from django.urls import path
-
 from . import views
 
 app_name = 'core'
@@ -30,9 +29,12 @@ urlpatterns = [
     path('relocations/', views.RelocationListView.as_view(), name='relocation_list'),
     path('relocations/create/', views.RelocationCreateView.as_view(), name='relocation_create'),
 
-    #backups
+    # Бэкапы
     path("backup/", views.backup_view, name="backup_view"),
     path("backup/download/<str:filename>/", views.backup_download, name="backup_download"),
+    path("backup/restore/", views.restore_view, name="restore_view"),
 
+    # Синхронизация и проверка карт
     path('sync-timecontrol/', views.sync_timecontrol_view, name='sync_timecontrol'),
+    path('duplicate-cards/', views.duplicate_cards_view, name='duplicate_cards'),
 ]
