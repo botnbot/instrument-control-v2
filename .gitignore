@@ -21,3 +21,4 @@ db.sqlite3-journal
 *.swp
 .backups/
 /backups/
+make_listing.ps1
