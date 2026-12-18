@@ -1,8 +1,8 @@
-from django.contrib import messages
-from django.contrib.auth import login, authenticate
 from django import forms
-from django.shortcuts import render, redirect
 from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import authenticate, login
+from django.shortcuts import redirect, render
 
 from .forms import LoginForm, UserRegisterForm
 
@@ -14,13 +14,6 @@ def register_view(request):
             user = form.save(commit=False)
             user.is_active = True
             user.save()
-
-            from django.contrib.auth.models import Group
-            try:
-                group = Group.objects.get(name='Кладовщики')
-                user.groups.add(group)
-            except Group.DoesNotExist:
-                pass
 
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')
             messages.success(request, f'Добро пожаловать, {user.first_name}! Регистрация прошла успешно.')
@@ -39,8 +32,7 @@ class RFIDLoginForm(forms.Form):
 
 
 def rfid_login_view(request):
-
-    error = None  # Для передачи сообщения об ошибке в шаблон
+    error = None
 
     if request.method == 'POST':
         form = RFIDLoginForm(request.POST)
