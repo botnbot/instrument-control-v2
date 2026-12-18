@@ -9,21 +9,41 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required, user_passes_test
-from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
-from django.db.models import ExpressionWrapper, F, DurationField, Q
+from django.db.models import Count, DurationField, ExpressionWrapper, F, Q
 from django.http import FileResponse, Http404, JsonResponse
-from django.shortcuts import get_object_or_404, render, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
-from django.views.generic import ListView, CreateView, DetailView, UpdateView, DeleteView
+from django.views.decorators.http import require_POST
+from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
-from .forms import InstrumentForm, RepairerForm, RepairForm, RelocationForm
-from .models import Instrument, Repairer, Repair, Relocation, WriteOff
+from .forms import InstrumentForm, RelocationForm, RepairForm, RepairerForm
+from .models import Category, Instrument, Relocation, Repair, Repairer, WriteOff
 from .services.timecontrol import sync_users_from_timecontrol
-from django.contrib.admin.views.decorators import staff_member_required
-from django.db.models import Count
 
 User = get_user_model()
+
+
+# ========== ПРАВА ДОСТУПА И МИКСИНЫ ==========
+
+def is_storekeeper_or_admin(user):
+    return user.is_superuser or user.groups.filter(name__in=['Администрация', 'Кладовщики']).exists()
+
+
+def is_superuser(user):
+    return user.is_superuser
+
+
+class StorekeeperRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+    def test_func(self):
+        return is_storekeeper_or_admin(self.request.user)
+
+    def handle_no_permission(self):
+        if not self.request.user.is_authenticated:
+            return super().handle_no_permission()
+        messages.error(self.request, "У вас нет прав для выполнения этого действия.")
+        return redirect('core:instrument_list')
 
 
 # === Инструменты ===
@@ -32,6 +52,8 @@ def search_instruments(request):
     query = request.GET.get('q', '').strip()
     if query:
         instruments = Instrument.objects.filter(
+            is_deleted=False
+        ).filter(
             Q(inventory_N__icontains=query) |
             Q(name__icontains=query) |
             Q(id__iexact=query)
@@ -39,7 +61,6 @@ def search_instruments(request):
     else:
         instruments = Instrument.objects.none()
 
-    # возвращаем JSON, иначе Select2 не получит данные
     data = [
         {
             'id': inst.id,
@@ -57,7 +78,12 @@ class InstrumentListView(ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        queryset = Instrument.objects.filter(is_deleted=False)
+        queryset = (
+            Instrument.objects
+            .filter(is_deleted=False)
+            .select_related('category', 'assigned_to')
+            .prefetch_related('repairs')
+        )
         if self.request.GET.get('show_written_off') != '1':
             queryset = queryset.exclude(status=Instrument.STATUS_WRITTEN_OFF)
         category_id = self.request.GET.get('category')
@@ -67,7 +93,6 @@ class InstrumentListView(ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        from .models import Category
         context['categories'] = Category.objects.all()
         context['show_written_off'] = self.request.GET.get('show_written_off') == '1'
         return context
@@ -79,14 +104,14 @@ class InstrumentDetailView(DetailView):
     context_object_name = 'instrument'
 
 
-class InstrumentCreateView(LoginRequiredMixin, CreateView):
+class InstrumentCreateView(StorekeeperRequiredMixin, CreateView):
     model = Instrument
     form_class = InstrumentForm
     template_name = 'core/instruments/instruments_form.html'
     success_url = reverse_lazy('core:instrument_list')
 
 
-class InstrumentUpdateView(LoginRequiredMixin, UpdateView):
+class InstrumentUpdateView(StorekeeperRequiredMixin, UpdateView):
     model = Instrument
     form_class = InstrumentForm
     template_name = 'core/instruments/instruments_form.html'
@@ -113,7 +138,7 @@ class InstrumentDeleteView(LoginRequiredMixin, DeleteView):
     def form_valid(self, form):
         success_url = self.get_success_url()
         self.object.is_deleted = True
-        self.object.save()
+        self.object.save(update_fields=['is_deleted'])
         messages.success(self.request, f'Инструмент "{self.object.name}" удалён (перемещён в архив).')
         return redirect(success_url)
 
@@ -122,11 +147,7 @@ class InstrumentDeleteView(LoginRequiredMixin, DeleteView):
 def write_off_instrument(request, pk):
     instrument = get_object_or_404(Instrument, pk=pk)
 
-    is_allowed = (
-            request.user.is_superuser or
-            request.user.groups.filter(name__in=['Администрация', 'Кладовщики']).exists()
-    )
-    if not is_allowed:
+    if not is_storekeeper_or_admin(request.user):
         messages.error(request, "У вас нет прав на списание.")
         return redirect('core:instrument_list')
 
@@ -147,7 +168,8 @@ def write_off_instrument(request, pk):
                 user=request.user,
             )
             instrument.status = Instrument.STATUS_WRITTEN_OFF
-            instrument.save(update_fields=['status'])
+            instrument.assigned_to = None
+            instrument.save(update_fields=['status', 'assigned_to'])
 
         messages.success(request, f'Инструмент "{instrument.name}" списан.')
         return redirect('core:instrument_list')
@@ -163,7 +185,7 @@ class RepairerListView(ListView):
     context_object_name = 'repairers'
 
 
-class RepairerCreateView(LoginRequiredMixin, CreateView):
+class RepairerCreateView(StorekeeperRequiredMixin, CreateView):
     model = Repairer
     form_class = RepairerForm
     template_name = 'core/repairers/repairers_form.html'
@@ -178,7 +200,7 @@ class RepairListView(ListView):
     context_object_name = 'repairs'
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        queryset = super().get_queryset().select_related('instrument', 'repairer')
         queryset = queryset.annotate(
             duration_days=ExpressionWrapper(
                 F('date_of_receipt_from_repair') - F('date_of_delivery_for_repair'),
@@ -213,7 +235,7 @@ class RepairListView(ListView):
         return context
 
 
-class RepairCreateView(LoginRequiredMixin, CreateView):
+class RepairCreateView(StorekeeperRequiredMixin, CreateView):
     model = Repair
     form_class = RepairForm
     template_name = 'core/repairs/repairs_form.html'
@@ -229,11 +251,7 @@ class RepairCreateView(LoginRequiredMixin, CreateView):
 
 @login_required
 def issue_instrument(request):
-    is_allowed = (
-            request.user.is_superuser or
-            request.user.groups.filter(name__in=['Администрация', 'Кладовщики']).exists()
-    )
-    if not is_allowed:
+    if not is_storekeeper_or_admin(request.user):
         messages.error(request, "У вас нет прав на выдачу инструментов.")
         return redirect('core:instrument_list')
 
@@ -260,7 +278,7 @@ def issue_instrument(request):
             messages.warning(request, f'Инструмент уже закреплён за {instrument.assigned_to}.')
         else:
             instrument.assigned_to = user_to_assign
-            instrument.save()
+            instrument.save(update_fields=['assigned_to'])
             messages.success(request, f'Инструмент "{instrument.name}" выдан пользователю {user_to_assign}.')
             return redirect('core:issue_instrument')
 
@@ -268,7 +286,7 @@ def issue_instrument(request):
         is_deleted=False,
         status=Instrument.STATUS_IN_USE,
         assigned_to__isnull=True
-    )
+    ).select_related('category')
 
     return render(request, 'core/issue_instrument.html', {
         'user_to_assign': user_to_assign,
@@ -281,11 +299,7 @@ def issue_instrument(request):
 
 @login_required
 def return_instrument(request):
-    is_allowed = (
-            request.user.is_superuser or
-            request.user.groups.filter(name__in=['Администрация', 'Кладовщики']).exists()
-    )
-    if not is_allowed:
+    if not is_storekeeper_or_admin(request.user):
         messages.error(request, "У вас нет прав на прием инструментов.")
         return redirect('core:instrument_list')
 
@@ -303,29 +317,29 @@ def return_instrument(request):
 
     if request.method == 'POST' and 'instrument_id' in request.POST:
         instrument = get_object_or_404(Instrument, pk=request.POST.get('instrument_id'))
+        previous_user = instrument.assigned_to
 
-        if instrument.assigned_to is None:
-            messages.warning(request, f'Инструмент "{instrument.name}" и так не за кем не закреплен.')
+        if previous_user is None:
+            messages.warning(request, f'Инструмент "{instrument.name}" и так ни за кем не закреплен.')
         else:
             with transaction.atomic():
                 instrument.assigned_to = None
                 instrument.save(update_fields=['assigned_to'])
             messages.success(request, f'Инструмент "{instrument.name}" успешно возвращён на склад.')
-            return redirect(
-                f"{reverse_lazy('core:return_instrument')}?user_id={user_to_return.pk if user_to_return else ''}")
+            return redirect(f"{reverse_lazy('core:return_instrument')}?user_id={previous_user.pk}")
 
     user_instruments = []
     if user_to_return:
         user_instruments = Instrument.objects.filter(
             is_deleted=False,
             assigned_to=user_to_return
-        )
+        ).select_related('category')
     elif request.method == 'GET' and request.GET.get('user_id'):
         user_to_return = get_object_or_404(User, pk=request.GET.get('user_id'))
         user_instruments = Instrument.objects.filter(
             is_deleted=False,
             assigned_to=user_to_return
-        )
+        ).select_related('category')
 
     return render(request, 'core/return_instrument.html', {
         'user_to_return': user_to_return,
@@ -341,8 +355,11 @@ class RelocationListView(ListView):
     template_name = 'core/relocations/relocations_list.html'
     context_object_name = 'relocations'
 
+    def get_queryset(self):
+        return Relocation.objects.select_related('instrument').order_by('-date')
 
-class RelocationCreateView(LoginRequiredMixin, CreateView):
+
+class RelocationCreateView(StorekeeperRequiredMixin, CreateView):
     model = Relocation
     form_class = RelocationForm
     template_name = 'core/relocations/relocations_form.html'
@@ -355,18 +372,24 @@ class RelocationCreateView(LoginRequiredMixin, CreateView):
             initial['instrument'] = instrument_id
         return initial
 
+    def form_valid(self, form):
+        with transaction.atomic():
+            response = super().form_valid(form)
+            instrument = self.object.instrument
+            instrument.status = Instrument.STATUS_RELOCATED
+            instrument.assigned_to = None
+            instrument.save(update_fields=['status', 'assigned_to'])
+        return response
+
 
 # === Пометка сломанным ===
 
 @login_required
+@require_POST
 def mark_as_broken(request, pk):
     instrument = get_object_or_404(Instrument, pk=pk)
 
-    is_allowed = (
-            request.user.is_superuser or
-            request.user.groups.filter(name__in=['Администрация', 'Кладовщики']).exists()
-    )
-    if not is_allowed:
+    if not is_storekeeper_or_admin(request.user):
         messages.error(request, "У вас нет прав на изменение статуса.")
         return redirect('core:instrument_list')
 
@@ -375,7 +398,8 @@ def mark_as_broken(request, pk):
         return redirect('core:instrument_detail', pk=instrument.pk)
 
     instrument.status = Instrument.STATUS_BROKEN
-    instrument.save(update_fields=['status'])
+    instrument.assigned_to = None
+    instrument.save(update_fields=['status', 'assigned_to'])
     messages.success(request, f'Инструмент "{instrument.name}" отмечен как сломанный.')
     return redirect('core:instrument_list')
 
@@ -386,11 +410,7 @@ def mark_as_broken(request, pk):
 def return_from_repair(request, pk):
     instrument = get_object_or_404(Instrument, pk=pk)
 
-    is_allowed = (
-            request.user.is_superuser or
-            request.user.groups.filter(name__in=['Администрация', 'Кладовщики']).exists()
-    )
-    if not is_allowed:
+    if not is_storekeeper_or_admin(request.user):
         messages.error(request, "У вас нет прав на возврат из ремонта.")
         return redirect('core:instrument_list')
 
@@ -445,16 +465,6 @@ def return_from_repair(request, pk):
     return redirect('core:instrument_list')
 
 
-# ========== ПРАВА ДОСТУПА ==========
-
-def is_storekeeper_or_admin(user):
-    return user.is_superuser or user.groups.filter(name__in=['Администрация', 'Кладовщики']).exists()
-
-
-def is_superuser(user):
-    return user.is_superuser
-
-
 # ========== БЭКАП (PostgreSQL) ==========
 
 @user_passes_test(is_storekeeper_or_admin)
@@ -494,66 +504,55 @@ def backup_view(request):
         except subprocess.CalledProcessError as e:
             messages.error(request, f'Ошибка при создании дампа БД: {str(e)}')
             return redirect('core:backup_view')
-        except Exception as e:
+            except Exception as e:
             messages.error(request, f'Ошибка при создании бэкапа: {str(e)}')
             return redirect('core:backup_view')
+            backups = []
+            backup_dir = Path(settings.BACKUP_ROOT)
+            if backup_dir.exists():
+                for f in backup_dir.glob('*.dump'):
+                    backups.append(f.name)
+            backups.sort(reverse=True)
+            return render(request, 'core/backup.html', {'backups': backups})
 
-    backups = []
-    backup_dir = Path(settings.BACKUP_ROOT)
-    if backup_dir.exists():
-        for f in backup_dir.glob('*.dump'):
-            backups.append(f.name)
-    backups.sort(reverse=True)
+            @user_passes_test(is_storekeeper_or_admin)
+            def backup_download(request, filename: str):
+                """Скачивание ранее созданного бэкапа"""
 
-    return render(request, 'core/backup.html', {'backups': backups})
+            if not filename.startswith("db_backup_") or not filename.endswith(".dump"):
+                raise Http404
+            root = Path(settings.BACKUP_ROOT).resolve()
+            target = (root / filename).resolve()
+            if root not in target.parents or not target.is_file():
+                raise Http404
+            return FileResponse(
+                open(target, "rb"),
+                as_attachment=True,
+                filename=target.name,
+                content_type="application/octet-stream",
+            )
 
+            @user_passes_test(is_superuser)
+            def restore_view(request):
+                """Восстановление из загруженного дампа базы (PostgreSQL) - только суперпользователь"""
 
-@user_passes_test(is_storekeeper_or_admin)
-def backup_download(request, filename: str):
-    """Скачивание ранее созданного бэкапа"""
-    if not filename.startswith("db_backup_") or not filename.endswith(".dump"):
-        raise Http404
-
-    root = Path(settings.BACKUP_ROOT).resolve()
-    target = (root / filename).resolve()
-
-    if root not in target.parents or not target.is_file():
-        raise Http404
-
-    return FileResponse(
-        open(target, "rb"),
-        as_attachment=True,
-        filename=target.name,
-        content_type="application/octet-stream",
-    )
-
-
-@user_passes_test(is_superuser)
-def restore_view(request):
-    """Восстановление из загруженного дампа базы (PostgreSQL) - только суперпользователь"""
-    if request.method == 'POST' and request.FILES.get('backup_file'):
-        uploaded_file = request.FILES['backup_file']
-
-        if not uploaded_file.name.endswith('.dump'):
-            messages.error(request, 'Файл должен быть в формате .dump')
+            if request.method == 'POST' and request.FILES.get('backup_file'):
+                uploaded_file = request.FILES['backup_file']
+            if not uploaded_file.name.endswith('.dump'):
+                messages.error(request, 'Файл должен быть в формате .dump')
             return redirect('core:backup_view')
-
-        backup_dir = Path(settings.BACKUP_ROOT)
-        backup_dir.mkdir(parents=True, exist_ok=True)
-        temp_dump_path = backup_dir / 'temp_restore.dump'
-
-        try:
-            with open(temp_dump_path, 'wb+') as destination:
-                for chunk in uploaded_file.chunks():
+            backup_dir = Path(settings.BACKUP_ROOT)
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            temp_dump_path = backup_dir / 'temp_restore.dump'
+            try:
+                with open(temp_dump_path, 'wb+') as destination:
+                    for chunk in uploaded_file.chunks():
                     destination.write(chunk)
-
             pg_restore_path = r"C:\Program Files\PostgreSQL\18\bin\pg_restore.exe"
             if not Path(pg_restore_path).exists():
                 pg_restore_path = "pg_restore"
-
             env = os.environ.copy()
             env['PGPASSWORD'] = settings.DATABASES['default']['PASSWORD']
-
             command = [
                 pg_restore_path,
                 "-h", settings.DATABASES['default']['HOST'],
@@ -564,92 +563,121 @@ def restore_view(request):
                 "--if-exists",
                 str(temp_dump_path)
             ]
-
             subprocess.run(command, env=env, check=True)
             temp_dump_path.unlink()
-
             messages.success(request, 'База данных успешно восстановлена. Перезапустите сервер.')
             return redirect('core:instrument_list')
-
-        except subprocess.CalledProcessError as e:
+            except subprocess.CalledProcessError as e:
             messages.error(request, f'Ошибка при восстановлении БД: {str(e)}')
             if temp_dump_path.exists():
                 temp_dump_path.unlink()
             return redirect('core:backup_view')
-        except Exception as e:
+            except Exception as e:
             messages.error(request, f'Ошибка при восстановлении: {str(e)}')
             if temp_dump_path.exists():
                 temp_dump_path.unlink()
             return redirect('core:backup_view')
+            return redirect('core:backup_view')
 
-    return redirect('core:backup_view')
+            == == == == == СИНХРОНИЗАЦИЯ
+            С
+            TIMECONTROL == == == == ==
 
+            @user_passes_test(is_storekeeper_or_admin)
+            def sync_timecontrol_view(request):
+                if request.method == 'POST':
+                    stats = sync_users_from_timecontrol()
 
-# ========== СИНХРОНИЗАЦИЯ С TIMECONTROL ==========
-
-@user_passes_test(is_storekeeper_or_admin)
-def sync_timecontrol_view(request):
-    if request.method == 'POST':
-        # Вызываем функцию синхронизации
-        stats = sync_users_from_timecontrol(force_overwrite=True)
-
-        # 1. Выводим предупреждения о дубликатах карт (желтые плашки)
-        if stats.get('conflicts'):
-            for msg in stats['conflicts']:
-                messages.warning(request, msg)
-
-        # 2. Выводим ошибки, если они возникли (красные плашки)
-        if stats.get('errors'):
-            for err in stats['errors']:
-                messages.error(request, err)
-
-        # 3. Выводим финальную статистику
-        messages.success(
-            request,
-            f"Синхронизация завершена. Создано: {stats.get('created', 0)}, "
-            f"Обновлено: {stats.get('updated', 0)}, "
-            f"Удалено: {stats.get('deleted', 0)}. "
-            f"Всего обработано: {stats.get('total_processed', 0)}."
-        )
-
-        # 4. ВЫВОДИМ ПРЕДУПРЕЖДЕНИЕ О ПОЛЬЗОВАТЕЛЯХ, КОТОРЫХ НЕТ В TIMECONTROL
-        if stats.get('deleted_users'):
-            kept_str = ", ".join(stats['deleted_users'])
+            if stats.get('conflicts'):
+                for msg in stats['conflicts']:
+                    messages.warning(request, msg)
+            if stats.get('errors'):
+                for err in stats['errors']:
+                    messages.error(request, err)
+            messages.success(
+                request,
+                f"Синхронизация завершена. Создано: {stats.get('created', 0)}, "
+                f"Обновлено: {stats.get('updated', 0)}, "
+                f"Удалено: {stats.get('deleted', 0)}. "
+                f"Всего обработано: {stats.get('total_processed', 0)}."
+            )
+            if stats.get('deleted_users'):
+                kept_str = ", ".join(stats['deleted_users'])
             messages.warning(
                 request,
                 f"ВНИМАНИЕ: В базе найдены пользователи, которых нет в TimeControl: {kept_str}. "
                 f"Они НЕ БЫЛИ УДАЛЕНЫ. Проверьте их вручную."
             )
+            return redirect('core:sync_timecontrol')
+            return render(request, 'core/sync_timecontrol.html')
 
-        return redirect('core:sync_timecontrol')
+            @staff_member_required
+            def duplicate_cards_view(request):
+                duplicate_cards = (
+                    User.objects
+                    .exclude(rfid_card__isnull=True)
+                    .exclude(rfid_card='')
+                    .values('rfid_card')
+                    .annotate(count=Count('id'))
+                    .filter(count__gt=1)
+                    .order_by('-count')
+                )
 
-    # Для GET-запроса просто рендерим страницу
-    return render(request, 'core/sync_timecontrol.html')
+            results = []
+            for item in duplicate_cards:
+                users = User.objects.filter(rfid_card=item['rfid_card']).values(
+                    'id', 'username', 'last_name', 'first_name', 'is_active'
+                )
+            results.append({
+                'card': item['rfid_card'],
+                'count': item['count'],
+                'users': users
+            })
+            return render(request, 'core/duplicate_cards.html', {'results': results})
 
-
-@staff_member_required
-def duplicate_cards_view(request):
-    # Находим все карты, которые встречаются более одного раза
-    duplicate_cards = (
-        User.objects
-        .exclude(rfid_card__isnull=True)
-        .exclude(rfid_card='')
-        .values('rfid_card')
-        .annotate(count=Count('id'))
-        .filter(count__gt=1)
-        .order_by('-count')
-    )
-
-    # Для каждой дублирующейся карты собираем список пользователей
-    results = []
-    for item in duplicate_cards:
-        users = User.objects.filter(rfid_card=item['rfid_card']).values(
-            'id', 'username', 'last_name', 'first_name', 'is_active'
-        )
-        results.append({
-            'card': item['rfid_card'],
-            'count': item['count'],
-            'users': users
-        })
-
-    return render(request, 'core/duplicate_cards.html', {'results': results})
+            ### Проверка и коммит Шага 2
+            # После
+            # сохранения ** `core\views.py
+            # ` ** выполните
+            # быструю
+            # проверку
+            # синтаксиса(с
+            # временной
+            # подменой
+            # на
+            # SQLite, чтобы
+            # не
+            # ждать
+            # таймаут
+            # БД) и
+            # сделайте
+            # коммит:
+            #
+            # ```powershell
+            # $env: DB_ENGINE = "django.db.backends.sqlite3"; $env: DB_NAME = "temp.sqlite3";
+            # poetry
+            # run
+            # python
+            # manage.py
+            # check;
+            # Remove - Item
+            # env: DB_ENGINE, env: DB_NAME, temp.sqlite3 - ErrorAction
+            # SilentlyContinue
+            # Remove - Item
+            # core / services / views.py
+            # ~ -ErrorAction
+            # SilentlyContinue
+            # git
+            # rm - -cached
+            # project_listing.txt - ErrorAction
+            # SilentlyContinue
+            # Add - Content.gitignore
+            # "`nproject_listing.txt`n*~"
+            # git
+            # add.
+            # git
+            # commit - m
+            # "fix(user,core): restrict permissions, restore views formatting, and optimize querysets"
+            # **Текст коммита для Шага 2:**
+            # ```text
+            # fix(user,core): restrict permissions, fix views indentation, and optimize querysets

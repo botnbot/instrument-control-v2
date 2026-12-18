@@ -24,3 +24,6 @@ db.sqlite3-journal
 make_listing.ps1
 
 logs/
+
+project_listing.txt
+*~
