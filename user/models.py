@@ -47,14 +47,18 @@ class User(AbstractUser):
         verbose_name='Пароль',
 )
 
-    # department  = models.CharField(
-    #     blank=True,
-    #     null=True
-    # )
+    department = models.CharField(
+        max_length=150,
+        blank=True,
+        null=True,
+        verbose_name="Отдел",
+    )
 
     position = models.CharField(
         blank=True,
-        null=True
+        null=True,
+        max_length=150,
+        verbose_name="Должность"
 )
 
     REQUIRED_FIELDS = ['first_name', 'last_name']
