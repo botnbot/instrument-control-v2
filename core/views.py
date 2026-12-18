@@ -1,4 +1,4 @@
-import os
+﻿import os
 import subprocess
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -504,55 +504,66 @@ def backup_view(request):
         except subprocess.CalledProcessError as e:
             messages.error(request, f'Ошибка при создании дампа БД: {str(e)}')
             return redirect('core:backup_view')
-            except Exception as e:
+        except Exception as e:
             messages.error(request, f'Ошибка при создании бэкапа: {str(e)}')
             return redirect('core:backup_view')
-            backups = []
-            backup_dir = Path(settings.BACKUP_ROOT)
-            if backup_dir.exists():
-                for f in backup_dir.glob('*.dump'):
-                    backups.append(f.name)
-            backups.sort(reverse=True)
-            return render(request, 'core/backup.html', {'backups': backups})
 
-            @user_passes_test(is_storekeeper_or_admin)
-            def backup_download(request, filename: str):
-                """Скачивание ранее созданного бэкапа"""
+    backups = []
+    backup_dir = Path(settings.BACKUP_ROOT)
+    if backup_dir.exists():
+        for f in backup_dir.glob('*.dump'):
+            backups.append(f.name)
+    backups.sort(reverse=True)
 
-            if not filename.startswith("db_backup_") or not filename.endswith(".dump"):
-                raise Http404
-            root = Path(settings.BACKUP_ROOT).resolve()
-            target = (root / filename).resolve()
-            if root not in target.parents or not target.is_file():
-                raise Http404
-            return FileResponse(
-                open(target, "rb"),
-                as_attachment=True,
-                filename=target.name,
-                content_type="application/octet-stream",
-            )
+    return render(request, 'core/backup.html', {'backups': backups})
 
-            @user_passes_test(is_superuser)
-            def restore_view(request):
-                """Восстановление из загруженного дампа базы (PostgreSQL) - только суперпользователь"""
 
-            if request.method == 'POST' and request.FILES.get('backup_file'):
-                uploaded_file = request.FILES['backup_file']
-            if not uploaded_file.name.endswith('.dump'):
-                messages.error(request, 'Файл должен быть в формате .dump')
+@user_passes_test(is_storekeeper_or_admin)
+def backup_download(request, filename: str):
+    """Скачивание ранее созданного бэкапа"""
+    if not filename.startswith("db_backup_") or not filename.endswith(".dump"):
+        raise Http404
+
+    root = Path(settings.BACKUP_ROOT).resolve()
+    target = (root / filename).resolve()
+
+    if root not in target.parents or not target.is_file():
+        raise Http404
+
+    return FileResponse(
+        open(target, "rb"),
+        as_attachment=True,
+        filename=target.name,
+        content_type="application/octet-stream",
+    )
+
+
+@user_passes_test(is_superuser)
+def restore_view(request):
+    """Восстановление из загруженного дампа базы (PostgreSQL) - только суперпользователь"""
+    if request.method == 'POST' and request.FILES.get('backup_file'):
+        uploaded_file = request.FILES['backup_file']
+
+        if not uploaded_file.name.endswith('.dump'):
+            messages.error(request, 'Файл должен быть в формате .dump')
             return redirect('core:backup_view')
-            backup_dir = Path(settings.BACKUP_ROOT)
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            temp_dump_path = backup_dir / 'temp_restore.dump'
-            try:
-                with open(temp_dump_path, 'wb+') as destination:
-                    for chunk in uploaded_file.chunks():
+
+        backup_dir = Path(settings.BACKUP_ROOT)
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        temp_dump_path = backup_dir / 'temp_restore.dump'
+
+        try:
+            with open(temp_dump_path, 'wb+') as destination:
+                for chunk in uploaded_file.chunks():
                     destination.write(chunk)
+
             pg_restore_path = r"C:\Program Files\PostgreSQL\18\bin\pg_restore.exe"
             if not Path(pg_restore_path).exists():
                 pg_restore_path = "pg_restore"
+
             env = os.environ.copy()
             env['PGPASSWORD'] = settings.DATABASES['default']['PASSWORD']
+
             command = [
                 pg_restore_path,
                 "-h", settings.DATABASES['default']['HOST'],
@@ -563,121 +574,84 @@ def backup_view(request):
                 "--if-exists",
                 str(temp_dump_path)
             ]
+
             subprocess.run(command, env=env, check=True)
             temp_dump_path.unlink()
+
             messages.success(request, 'База данных успешно восстановлена. Перезапустите сервер.')
             return redirect('core:instrument_list')
-            except subprocess.CalledProcessError as e:
+
+        except subprocess.CalledProcessError as e:
             messages.error(request, f'Ошибка при восстановлении БД: {str(e)}')
             if temp_dump_path.exists():
                 temp_dump_path.unlink()
             return redirect('core:backup_view')
-            except Exception as e:
+        except Exception as e:
             messages.error(request, f'Ошибка при восстановлении: {str(e)}')
             if temp_dump_path.exists():
                 temp_dump_path.unlink()
             return redirect('core:backup_view')
-            return redirect('core:backup_view')
 
-            == == == == == СИНХРОНИЗАЦИЯ
-            С
-            TIMECONTROL == == == == ==
+    return redirect('core:backup_view')
 
-            @user_passes_test(is_storekeeper_or_admin)
-            def sync_timecontrol_view(request):
-                if request.method == 'POST':
-                    stats = sync_users_from_timecontrol()
 
-            if stats.get('conflicts'):
-                for msg in stats['conflicts']:
-                    messages.warning(request, msg)
-            if stats.get('errors'):
-                for err in stats['errors']:
-                    messages.error(request, err)
-            messages.success(
-                request,
-                f"Синхронизация завершена. Создано: {stats.get('created', 0)}, "
-                f"Обновлено: {stats.get('updated', 0)}, "
-                f"Удалено: {stats.get('deleted', 0)}. "
-                f"Всего обработано: {stats.get('total_processed', 0)}."
-            )
-            if stats.get('deleted_users'):
-                kept_str = ", ".join(stats['deleted_users'])
+# ========== СИНХРОНИЗАЦИЯ С TIMECONTROL ==========
+
+@user_passes_test(is_storekeeper_or_admin)
+def sync_timecontrol_view(request):
+    if request.method == 'POST':
+        stats = sync_users_from_timecontrol()
+
+        if stats.get('conflicts'):
+            for msg in stats['conflicts']:
+                messages.warning(request, msg)
+
+        if stats.get('errors'):
+            for err in stats['errors']:
+                messages.error(request, err)
+
+        messages.success(
+            request,
+            f"Синхронизация завершена. Создано: {stats.get('created', 0)}, "
+            f"Обновлено: {stats.get('updated', 0)}, "
+            f"Удалено: {stats.get('deleted', 0)}. "
+            f"Всего обработано: {stats.get('total_processed', 0)}."
+        )
+
+        if stats.get('deleted_users'):
+            kept_str = ", ".join(stats['deleted_users'])
             messages.warning(
                 request,
                 f"ВНИМАНИЕ: В базе найдены пользователи, которых нет в TimeControl: {kept_str}. "
                 f"Они НЕ БЫЛИ УДАЛЕНЫ. Проверьте их вручную."
             )
-            return redirect('core:sync_timecontrol')
-            return render(request, 'core/sync_timecontrol.html')
 
-            @staff_member_required
-            def duplicate_cards_view(request):
-                duplicate_cards = (
-                    User.objects
-                    .exclude(rfid_card__isnull=True)
-                    .exclude(rfid_card='')
-                    .values('rfid_card')
-                    .annotate(count=Count('id'))
-                    .filter(count__gt=1)
-                    .order_by('-count')
-                )
+        return redirect('core:sync_timecontrol')
 
-            results = []
-            for item in duplicate_cards:
-                users = User.objects.filter(rfid_card=item['rfid_card']).values(
-                    'id', 'username', 'last_name', 'first_name', 'is_active'
-                )
-            results.append({
-                'card': item['rfid_card'],
-                'count': item['count'],
-                'users': users
-            })
-            return render(request, 'core/duplicate_cards.html', {'results': results})
+    return render(request, 'core/sync_timecontrol.html')
 
-            ### Проверка и коммит Шага 2
-            # После
-            # сохранения ** `core\views.py
-            # ` ** выполните
-            # быструю
-            # проверку
-            # синтаксиса(с
-            # временной
-            # подменой
-            # на
-            # SQLite, чтобы
-            # не
-            # ждать
-            # таймаут
-            # БД) и
-            # сделайте
-            # коммит:
-            #
-            # ```powershell
-            # $env: DB_ENGINE = "django.db.backends.sqlite3"; $env: DB_NAME = "temp.sqlite3";
-            # poetry
-            # run
-            # python
-            # manage.py
-            # check;
-            # Remove - Item
-            # env: DB_ENGINE, env: DB_NAME, temp.sqlite3 - ErrorAction
-            # SilentlyContinue
-            # Remove - Item
-            # core / services / views.py
-            # ~ -ErrorAction
-            # SilentlyContinue
-            # git
-            # rm - -cached
-            # project_listing.txt - ErrorAction
-            # SilentlyContinue
-            # Add - Content.gitignore
-            # "`nproject_listing.txt`n*~"
-            # git
-            # add.
-            # git
-            # commit - m
-            # "fix(user,core): restrict permissions, restore views formatting, and optimize querysets"
-            # **Текст коммита для Шага 2:**
-            # ```text
-            # fix(user,core): restrict permissions, fix views indentation, and optimize querysets
+
+@staff_member_required
+def duplicate_cards_view(request):
+    duplicate_cards = (
+        User.objects
+        .exclude(rfid_card__isnull=True)
+        .exclude(rfid_card='')
+        .values('rfid_card')
+        .annotate(count=Count('id'))
+        .filter(count__gt=1)
+        .order_by('-count')
+    )
+
+    results = []
+    for item in duplicate_cards:
+        users = User.objects.filter(rfid_card=item['rfid_card']).values(
+            'id', 'username', 'last_name', 'first_name', 'is_active'
+        )
+        results.append({
+            'card': item['rfid_card'],
+            'count': item['count'],
+            'users': users
+        })
+
+    return render(request, 'core/duplicate_cards.html', {'results': results})
