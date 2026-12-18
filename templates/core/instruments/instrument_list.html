@@ -100,9 +100,18 @@
             {% endif %}
 
               <!-- Кнопка "Переместить"  -->
-            <a href="{% url 'core:relocation_create' %}?instrument={{ instrument.pk }}" class="btn btn-info">
+                        {% if instrument.status == 'RELOCATED' %}
+            <form method="post" action="{% url 'core:instrument_return_from_relocation' instrument.pk %}" class="d-inline"
+                  onsubmit="return confirm('Вернуть инструмент {{ instrument.name }} на склад?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-success">Вернуть на склад</button>
+            </form>
+            {% elif instrument.status != 'WRITTEN_OFF' %}
+            <a href="{% url 'core:relocation_create' %}?instrument={{ instrument.pk }}" class="btn btn-sm btn-info">
                 Переместить
             </a>
+            {% endif %}
+
 
             {% if instrument.status == 'WRITTEN_OFF' and user.is_superuser %}
             <a href="{% url 'core:instrument_delete' instrument.pk %}" class="btn btn-sm btn-outline-danger"

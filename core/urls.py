@@ -28,6 +28,8 @@ urlpatterns = [
     # Перемещения
     path('relocations/', views.RelocationListView.as_view(), name='relocation_list'),
     path('relocations/create/', views.RelocationCreateView.as_view(), name='relocation_create'),
+    path('instruments/<int:pk>/return-from-relocation/', views.return_from_relocation,
+         name='instrument_return_from_relocation'),
 
     # Бэкапы
     path("backup/", views.backup_view, name="backup_view"),

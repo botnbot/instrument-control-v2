@@ -15,6 +15,7 @@ from django.db.models import Count, DurationField, ExpressionWrapper, F, Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
@@ -455,15 +456,101 @@ def return_from_repair(request, pk):
             repair.date_of_receipt_from_repair = date_of_receipt
             if repair_cost is not None:
                 repair.repair_cost = repair_cost
+            # Сигнал update_instrument_status_on_repair автоматически переведёт инструмент в STATUS_IN_USE
             repair.save(update_fields=['date_of_receipt_from_repair', 'repair_cost'])
 
+        messages.success(request, f'Инструмент "{instrument.name}" возвращён из ремонта.')
+    return redirect('core:instrument_list')
+
+# === Возврат из ремонта ===
+
+@login_required
+def return_from_repair(request, pk):
+    instrument = get_object_or_404(Instrument, pk=pk)
+
+    if not is_storekeeper_or_admin(request.user):
+        messages.error(request, "У вас нет прав на возврат из ремонта.")
+        return redirect('core:instrument_list')
+
+    if instrument.status != Instrument.STATUS_IN_REPAIR:
+        messages.error(request, "Этот инструмент не находится в ремонте.")
+        return redirect('core:instrument_list')
+
+    if request.method == 'POST':
+        raw_date = request.POST.get('date_of_receipt_from_repair', '').strip()
+        raw_cost = request.POST.get('repair_cost', '').strip()
+
+        try:
+            date_of_receipt = date.fromisoformat(raw_date)
+        except (ValueError, TypeError):
+            messages.error(request, "Некорректная дата возврата.")
+            return redirect('core:instrument_list')
+
+        repair_cost = None
+        if raw_cost:
+            try:
+                repair_cost = Decimal(raw_cost)
+                if repair_cost < 0:
+                    raise InvalidOperation
+            except InvalidOperation:
+                messages.error(request, "Некорректная стоимость ремонта.")
+                return redirect('core:instrument_list')
+
+        repair = Repair.objects.filter(
+            instrument=instrument,
+            date_of_receipt_from_repair__isnull=True
+        ).order_by('-date_of_delivery_for_repair').first()
+
+        if not repair:
+            messages.warning(request, "Не найден активный ремонт для этого инструмента.")
+            return redirect('core:instrument_list')
+
+        if date_of_receipt < repair.date_of_delivery_for_repair:
+            messages.error(request, "Дата возврата не может быть раньше даты сдачи в ремонт.")
+            return redirect('core:instrument_list')
+
+        with transaction.atomic():
+            repair.date_of_receipt_from_repair = date_of_receipt
+            if repair_cost is not None:
+                repair.repair_cost = repair_cost
+            # Сигнал update_instrument_status_on_repair автоматически переведёт инструмент в STATUS_IN_USE
+            repair.save(update_fields=['date_of_receipt_from_repair', 'repair_cost'])
+
+        messages.success(request, f'Инструмент "{instrument.name}" возвращён из ремонта.')
+    return redirect('core:instrument_list')
+
+
+# === Возврат из перемещения на склад ===
+
+@login_required
+def return_from_relocation(request, pk):
+    instrument = get_object_or_404(Instrument, pk=pk)
+
+    if not is_storekeeper_or_admin(request.user):
+        messages.error(request, "У вас нет прав на возврат инструмента на склад.")
+        return redirect('core:instrument_list')
+
+    if instrument.status != Instrument.STATUS_RELOCATED:
+        messages.error(request, "Этот инструмент не числится перемещённым.")
+        return redirect('core:instrument_list')
+
+    if request.method == 'POST':
+        relocation = Relocation.objects.filter(
+            instrument=instrument,
+            return_at__isnull=True
+        ).order_by('-date', '-id').first()
+
+        if relocation:
+            relocation.return_at = timezone.now().date()
+            # Сигнал update_instrument_status_on_relocation автоматически переведёт инструмент в STATUS_IN_USE
+            relocation.save(update_fields=['return_at'])
+        else:
             instrument.status = Instrument.STATUS_IN_USE
             instrument.save(update_fields=['status'])
 
-        messages.success(request, f'Инструмент "{instrument.name}" возвращён из ремонта.')
-        return redirect('core:instrument_list')
-    return redirect('core:instrument_list')
+        messages.success(request, f'Инструмент "{instrument.name}" возвращён на склад.')
 
+    return redirect('core:instrument_list')
 
 # ========== БЭКАП (PostgreSQL) ==========
 

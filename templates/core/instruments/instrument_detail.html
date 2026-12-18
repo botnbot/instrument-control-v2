@@ -48,9 +48,18 @@
             {% endif %}
 
             <!-- Кнопка "Переместить"  -->
+            {% if instrument.status == 'RELOCATED' %}
+            <form method="post" action="{% url 'core:instrument_return_from_relocation' instrument.pk %}" class="d-inline"
+                  onsubmit="return confirm('Вернуть инструмент {{ instrument.name }} на склад?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-success">Вернуть на склад</button>
+            </form>
+            {% elif instrument.status == 'IN_USE' %}
             <a href="{% url 'core:relocation_create' %}?instrument={{ instrument.pk }}" class="btn btn-info">
                 Переместить
             </a>
+            {% endif %}
+
 
             <!-- Кнопка "Списать" (только для сломанных, открывает модальное окно) -->
             {% if instrument.status == 'BROKEN' %}
