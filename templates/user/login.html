@@ -9,8 +9,19 @@
                 <h3 class="text-center mb-0">Вход по логину и паролю</h3>
             </div>
             <div class="card-body">
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger">
+                        {% for error in form.non_field_errors %}
+                            <div>{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
                 <form method="post">
                     {% csrf_token %}
+                    {% if request.GET.next %}
+                        <input type="hidden" name="next" value="{{ request.GET.next }}">
+                    {% endif %}
                     <div class="mb-3">
                         {{ form.username.label_tag }}
                         {{ form.username }}
@@ -23,7 +34,7 @@
                 </form>
                 <hr>
                 <p class="text-center mb-0">
-                    <a href="{% url 'rfid_login' %}">Войти по карте</a>
+                    <a href="{% url 'rfid_login' %}{% if request.GET.next %}?next={{ request.GET.next }}{% endif %}">Войти по карте</a>
                 </p>
             </div>
         </div>
