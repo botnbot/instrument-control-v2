@@ -5,30 +5,27 @@
 <div class="row justify-content-center mt-5">
     <div class="col-md-4">
         <div class="card">
-            <div class="card-header"><h3 class="text-center">Вход по карте</h3></div>
+            <div class="card-header"><h3 class="text-center mb-0">Вход по карте</h3></div>
             <div class="card-body">
                 <p class="text-muted text-center">Приложите карту к считывателю</p>
 
                 <form method="post" id="card-login-form" autocomplete="off">
                     {% csrf_token %}
+                    {% if request.GET.next %}
+                        <input type="hidden" name="next" value="{{ request.GET.next }}">
+                    {% endif %}
 
-                    <!-- Контейнер для поля ввода -->
-                    <div id="input-container" class="{% if not debug %}d-none{% endif %}">
+                    <div id="input-container" {% if not debug %}style="position: absolute; left: -9999px; opacity: 0;"{% endif %}>
                         {% if debug %}
-                            <!-- Если DEBUG=True, показываем обычное поле -->
                             <div class="mb-3">
                                 <label for="{{ form.rfid_card.id_for_label }}" class="form-label">{{ form.rfid_card.label }}</label>
                                 {{ form.rfid_card }}
                             </div>
                         {% else %}
-                            <!-- Если DEBUG=False, скрываем поле, но оно нужно для отправки -->
-                            <div>
-                                {{ form.rfid_card }}
-                            </div>
+                            {{ form.rfid_card }}
                         {% endif %}
                     </div>
 
-                    <!-- Контейнер для прогресс-бара (скрыт по умолчанию) -->
                     <div id="loading-container" class="d-none text-center mb-3">
                         <p class="text-muted small mb-1">Считывание карты...</p>
                         <div class="progress" style="height: 20px;">
@@ -42,14 +39,8 @@
 
                 <hr>
                 <p class="text-center mb-0">
-                    <a href="{% url 'login_password' %}">Войти по паролю</a>
+                    <a href="{% url 'login_password' %}{% if request.GET.next %}?next={{ request.GET.next }}{% endif %}">Войти по паролю</a>
                 </p>
-
-                {% if form.non_field_errors %}
-                    <div class="alert alert-danger mt-3 text-center">
-                        {{ form.non_field_errors }}
-                    </div>
-                {% endif %}
             </div>
         </div>
     </div>
@@ -59,54 +50,46 @@
 document.addEventListener('DOMContentLoaded', function() {
     const form = document.getElementById('card-login-form');
     const cardInput = document.getElementById('{{ form.rfid_card.id_for_label }}');
-    const inputContainer = document.getElementById('input-container');
     const loadingContainer = document.getElementById('loading-container');
     const submitBtn = document.getElementById('submit-btn');
     const progressBar = document.getElementById('progress-bar');
 
-    // Передаем значение DEBUG из Django в JS
     const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
+    const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
+    let isSubmitting = false;
 
-    // Если поле ввода существует и мы не в DEBUG режиме
     if (cardInput && !isDebug) {
-        // Логика автоотправки при вводе (если считыватель посылает данные быстро)
+        cardInput.focus();
+        document.addEventListener('click', function() {
+            if (!isSubmitting) cardInput.focus();
+        });
+
         cardInput.addEventListener('input', function() {
-            // Если длина введенного значения достаточная (настройте под свой считыватель)
-            if (this.value.trim().length >= 8) {
-                // Запускаем анимацию и отправляем форму
+            if (!isSubmitting && this.value.trim().length >= cardLength) {
                 showLoadingAndSubmit();
             }
         });
-
-        // Фокус на поле, чтобы считыватель сразу начал "печатать"
-        cardInput.focus();
     }
 
-    // Обработка отправки формы (для кнопки или автоотправки)
     form.addEventListener('submit', function(e) {
-        if (!isDebug) {
-            e.preventDefault(); // Останавливаем мгновенную отправку
+        if (!isDebug && !isSubmitting) {
+            e.preventDefault();
             showLoadingAndSubmit();
         }
     });
 
     function showLoadingAndSubmit() {
-        // Скрываем поле ввода и кнопку
-        if (inputContainer) inputContainer.classList.add('d-none');
+        isSubmitting = true;
         if (submitBtn) submitBtn.classList.add('d-none');
-
-        // Показываем прогресс-бар
         if (loadingContainer) loadingContainer.classList.remove('d-none');
 
-        // Анимация прогресс-бара на 2 секунды
         let width = 0;
         const interval = setInterval(function() {
             if (width >= 100) {
                 clearInterval(interval);
-                // Отправляем форму по-настоящему
                 form.submit();
             } else {
-                width += 2; // Шаг 2% (50 шагов * 40мс = 2000мс = 2 сек)
+                width += 4;
                 if (progressBar) progressBar.style.width = width + '%';
             }
         }, 40);
