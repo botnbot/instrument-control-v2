@@ -39,7 +39,7 @@
         <th>Статус</th>
         <th>Цена</th>
         <th>Выдан</th>
-        <th>Всего в ремонте</th>
+        <th>Общее время в ремонте</th>
         {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
         <th>Действия</th>
         {% endif %}
@@ -69,13 +69,13 @@
         <td class="d-flex gap-1">
             <a href="{% url 'core:instrument_update' instrument.pk %}" class="btn btn-sm btn-outline-primary">Редактировать</a>
 
-            {% if instrument.status != 'WRITTEN_OFF' %}
+            {% if instrument.status == 'IN_USE' or instrument.status == 'BROKEN' %}
             <a href="{% url 'core:repair_create' %}?instrument={{ instrument.pk }}" class="btn btn-sm btn-warning">
                 Сдать в ремонт
             </a>
             {% endif %}
 
-            {% if instrument.status != 'WRITTEN_OFF' %}
+            {% if instrument.status == 'IN_USE' %}
             <form method="post" action="{% url 'core:instrument_mark_broken' instrument.pk %}" class="d-inline"
                   onsubmit="return confirm('Отметить инструмент {{ instrument.name }} как сломанный?');">
                 {% csrf_token %}
@@ -83,6 +83,7 @@
             </form>
             {% endif %}
 
+            <!-- Кнопка "Списать" (только для сломанных) -->
             {% if instrument.status == 'BROKEN' %}
             <button type="button" class="btn btn-sm btn-danger" data-bs-toggle="modal"
                     data-bs-target="#writeOffModalList"
@@ -91,6 +92,7 @@
             </button>
             {% endif %}
 
+            <!-- Кнопка "Вернуть из ремонта" -->
             {% if instrument.status == 'IN_REPAIR' %}
             <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal"
                     data-bs-target="#returnFromRepairModal"
@@ -99,20 +101,20 @@
             </button>
             {% endif %}
 
-              <!-- Кнопка "Переместить"  -->
-                        {% if instrument.status == 'RELOCATED' %}
+            <!-- Кнопка "Вернуть на склад" / "Переместить" -->
+            {% if instrument.status == 'RELOCATED' %}
             <form method="post" action="{% url 'core:instrument_return_from_relocation' instrument.pk %}" class="d-inline"
                   onsubmit="return confirm('Вернуть инструмент {{ instrument.name }} на склад?');">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-sm btn-success">Вернуть на склад</button>
             </form>
-            {% elif instrument.status != 'WRITTEN_OFF' %}
+            {% elif instrument.status == 'IN_USE' %}
             <a href="{% url 'core:relocation_create' %}?instrument={{ instrument.pk }}" class="btn btn-sm btn-info">
                 Переместить
             </a>
             {% endif %}
 
-
+            <!-- Кнопка "Удалить" (только для списанных и только суперпользователю) -->
             {% if instrument.status == 'WRITTEN_OFF' and user.is_superuser %}
             <a href="{% url 'core:instrument_delete' instrument.pk %}" class="btn btn-sm btn-outline-danger"
                onclick="return confirm('Вы уверены, что хотите удалить инструмент {{ instrument.name }}? Это действие необратимо.');">
@@ -130,7 +132,6 @@
     </tbody>
 </table>
 
-<!-- Модальное окно для списания из списка -->
 <div class="modal fade" id="writeOffModalList" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -166,8 +167,8 @@
             const instrumentName = button.getAttribute('data-instrument-name');
 
             const form = document.getElementById('writeOffFormList');
-            form.action = `/instruments/${instrumentId}/write-off/`;
-            document.getElementById('modalInstrumentNameList').innerHTML = `Вы уверены, что хотите списать <strong>${instrumentName}</strong>?`;
+            form.action = '/instruments/' + instrumentId + '/write-off/';
+            document.getElementById('modalInstrumentNameList').innerHTML = 'Вы уверены, что хотите списать <strong>' + instrumentName + '</strong>?';
         });
     });
 </script>
@@ -211,8 +212,8 @@
             const instrumentName = button.getAttribute('data-instrument-name');
 
             const form = document.getElementById('returnFromRepairForm');
-            form.action = `/instruments/${instrumentId}/return-from-repair/`;
-            document.getElementById('modalReturnInstrumentName').innerHTML = `Вернуть инструмент <strong>${instrumentName}</strong> из ремонта?`;
+            form.action = '/instruments/' + instrumentId + '/return-from-repair/';
+            document.getElementById('modalReturnInstrumentName').innerHTML = 'Вернуть инструмент <strong>' + instrumentName + '</strong> из ремонта?';
         });
     });
 </script>
@@ -222,29 +223,21 @@
     <ul class="pagination justify-content-center">
         {% if page_obj.has_previous %}
         <li class="page-item">
-            <a class="page-link"
-               href="?page=1{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">«
-                Первая</a>
+            <a class="page-link" href="?page=1{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">« Первая</a>
         </li>
         <li class="page-item">
-            <a class="page-link"
-               href="?page={{ page_obj.previous_page_number }}{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">Предыдущая</a>
+            <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">Предыдущая</a>
         </li>
         {% endif %}
-
         <li class="page-item active">
             <span class="page-link">Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
         </li>
-
         {% if page_obj.has_next %}
         <li class="page-item">
-            <a class="page-link"
-               href="?page={{ page_obj.next_page_number }}{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">Следующая</a>
+            <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">Следующая</a>
         </li>
         <li class="page-item">
-            <a class="page-link"
-               href="?page={{ page_obj.paginator.num_pages }}{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">Последняя
-                »</a>
+            <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">Последняя »</a>
         </li>
         {% endif %}
     </ul>
