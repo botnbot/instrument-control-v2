@@ -359,7 +359,7 @@ class RelocationListView(ListView):
     def get_queryset(self):
         return Relocation.objects.select_related('instrument').order_by('-date')
 
-
+# === Создание перемещения ===
 class RelocationCreateView(StorekeeperRequiredMixin, CreateView):
     model = Relocation
     form_class = RelocationForm
@@ -373,17 +373,7 @@ class RelocationCreateView(StorekeeperRequiredMixin, CreateView):
             initial['instrument'] = instrument_id
         return initial
 
-    def form_valid(self, form):
-        with transaction.atomic():
-            response = super().form_valid(form)
-            instrument = self.object.instrument
-            instrument.status = Instrument.STATUS_RELOCATED
-            instrument.assigned_to = None
-            instrument.save(update_fields=['status', 'assigned_to'])
-        return response
-
-
-# === Пометка сломанным ===
+    # === Пометка сломанным ===
 
 @login_required
 @require_POST
@@ -405,64 +395,7 @@ def mark_as_broken(request, pk):
     return redirect('core:instrument_list')
 
 
-# === Возврат из ремонта ===
-
-@login_required
-def return_from_repair(request, pk):
-    instrument = get_object_or_404(Instrument, pk=pk)
-
-    if not is_storekeeper_or_admin(request.user):
-        messages.error(request, "У вас нет прав на возврат из ремонта.")
-        return redirect('core:instrument_list')
-
-    if instrument.status != Instrument.STATUS_IN_REPAIR:
-        messages.error(request, "Этот инструмент не находится в ремонте.")
-        return redirect('core:instrument_list')
-
-    if request.method == 'POST':
-        raw_date = request.POST.get('date_of_receipt_from_repair', '').strip()
-        raw_cost = request.POST.get('repair_cost', '').strip()
-
-        try:
-            date_of_receipt = date.fromisoformat(raw_date)
-        except (ValueError, TypeError):
-            messages.error(request, "Некорректная дата возврата.")
-            return redirect('core:instrument_list')
-
-        repair_cost = None
-        if raw_cost:
-            try:
-                repair_cost = Decimal(raw_cost)
-                if repair_cost < 0:
-                    raise InvalidOperation
-            except InvalidOperation:
-                messages.error(request, "Некорректная стоимость ремонта.")
-                return redirect('core:instrument_list')
-
-        repair = Repair.objects.filter(
-            instrument=instrument,
-            date_of_receipt_from_repair__isnull=True
-        ).order_by('-date_of_delivery_for_repair').first()
-
-        if not repair:
-            messages.warning(request, "Не найден активный ремонт для этого инструмента.")
-            return redirect('core:instrument_list')
-
-        if date_of_receipt < repair.date_of_delivery_for_repair:
-            messages.error(request, "Дата возврата не может быть раньше даты сдачи в ремонт.")
-            return redirect('core:instrument_list')
-
-        with transaction.atomic():
-            repair.date_of_receipt_from_repair = date_of_receipt
-            if repair_cost is not None:
-                repair.repair_cost = repair_cost
-            # Сигнал update_instrument_status_on_repair автоматически переведёт инструмент в STATUS_IN_USE
-            repair.save(update_fields=['date_of_receipt_from_repair', 'repair_cost'])
-
-        messages.success(request, f'Инструмент "{instrument.name}" возвращён из ремонта.')
-    return redirect('core:instrument_list')
-
-# === Возврат из ремонта ===
+# === Возврат на склад из ремонта ===
 
 @login_required
 def return_from_repair(request, pk):
@@ -520,7 +453,7 @@ def return_from_repair(request, pk):
     return redirect('core:instrument_list')
 
 
-# === Возврат из перемещения на склад ===
+# === Возврат на склад из перемещения ===
 
 @login_required
 def return_from_relocation(request, pk):
