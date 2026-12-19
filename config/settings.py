@@ -20,6 +20,8 @@ TIMECONTROL_URL = os.environ.get('TIMECONTROL_URL', 'http://127.0.0.1:5053/api')
 TIMECONTROL_USER = os.environ.get('TIMECONTROL_USER', '')
 TIMECONTROL_PASSWORD = os.environ.get('TIMECONTROL_PASSWORD', '')
 
+RFID_CARD_LENGTH = int(os.environ.get('RFID_CARD_LENGTH', 10))
+
 # ALLOWED_HOSTS = os.environ.get(
 #     'ALLOWED_HOSTS',
 #     'localhost,127.0.0.1'
