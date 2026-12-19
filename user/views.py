@@ -3,11 +3,22 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login
 from django.shortcuts import redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from .forms import LoginForm, UserRegisterForm
 
 
+def _get_redirect_url(request, default='core:instrument_list'):
+    next_url = request.POST.get('next') or request.GET.get('next')
+    if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        return next_url
+    return default
+
+
 def register_view(request):
+    if request.user.is_authenticated:
+        return redirect('core:instrument_list')
+
     if request.method == 'POST':
         form = UserRegisterForm(request.POST)
         if form.is_valid():
@@ -32,47 +43,45 @@ class RFIDLoginForm(forms.Form):
 
 
 def rfid_login_view(request):
-    error = None
+    if request.user.is_authenticated:
+        return redirect('core:instrument_list')
 
     if request.method == 'POST':
         form = RFIDLoginForm(request.POST)
         if form.is_valid():
-            rfid = form.cleaned_data['rfid_card']
+            rfid = form.cleaned_data['rfid_card'].strip()
             user = authenticate(request, rfid_card=rfid)
             if user is not None:
                 login(request, user)
                 messages.success(request, f'Добро пожаловать, {user.first_name or user.username}!')
-                return redirect('core:instrument_list')
+                return redirect(_get_redirect_url(request))
             else:
-                error = 'Пользователь с такой картой не найден или неактивен.'
+                messages.error(request, 'Пользователь с такой картой не найден или неактивен.')
     else:
         form = RFIDLoginForm()
 
     return render(request, 'user/card_login.html', {
         'form': form,
         'debug': settings.DEBUG,
-        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 8),
-        'error': error,
+        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
     })
 
 
 def login_view(request):
+    if request.user.is_authenticated:
+        return redirect('core:instrument_list')
+
     if request.method == 'POST':
-        form = LoginForm(request.POST)
+        form = LoginForm(request, data=request.POST)
         if form.is_valid():
-            username = form.cleaned_data.get('username')
-            password = form.cleaned_data.get('password')
-            user = authenticate(request, username=username, password=password)
-            if user is not None:
-                login(request, user)
-                messages.success(request, f'Добро пожаловать, {user.first_name or user.username}!')
-                return redirect('core:instrument_list')
-            else:
-                messages.error(request, 'Неверный логин или пароль.')
+            user = form.get_user()
+            login(request, user)
+            messages.success(request, f'Добро пожаловать, {user.first_name or user.username}!')
+            return redirect(_get_redirect_url(request))
     else:
-        form = LoginForm()
+        form = LoginForm(request)
 
     return render(request, 'user/login.html', {
         'form': form,
-        'debug': settings.DEBUG
+        'debug': settings.DEBUG,
     })
