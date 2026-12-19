@@ -1,6 +1,5 @@
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 
 from .models import User
 
@@ -9,7 +8,7 @@ class UserRegisterForm(UserCreationForm):
     email = forms.EmailField(required=False, label="Email")
     first_name = forms.CharField(max_length=30, required=True, label="Имя")
     last_name = forms.CharField(max_length=30, required=True, label="Фамилия")
-    rfid_card = forms.CharField(max_length=50, required=False, label="Номер RFID-карты")
+    rfid_card = forms.CharField(max_length=20, required=False, label="Номер RFID-карты")
 
     class Meta:
         model = User
@@ -19,6 +18,10 @@ class UserRegisterForm(UserCreationForm):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
             field.widget.attrs.update({'class': 'form-control'})
+
+    def clean_rfid_card(self):
+        rfid = self.cleaned_data.get('rfid_card', '').strip()
+        return rfid or None
 
 
 class LoginForm(AuthenticationForm):
