@@ -44,6 +44,10 @@
                     <a class="nav-link" href="{% url 'core:issue_instrument' %}">Выдача</a>
                     <a class="nav-link" href="{% url 'core:return_instrument' %}">Сдача</a>
                     <a class="nav-link text-warning" href="{% url 'core:backup_view' %}">Бэкап</a>
+                    <a class="nav-link text-info" href="{% url 'core:sync_timecontrol' %}">Синхронизация</a>
+                {% endif %}
+                {% if user.is_superuser %}
+                    <a class="nav-link text-danger" href="{% url 'admin:index' %}">Админка</a>
                 {% endif %}
             {% endif %}
             {% if user.is_authenticated %}
