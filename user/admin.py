@@ -7,12 +7,14 @@ from .models import User
 @admin.register(User)
 class CustomUserAdmin(UserAdmin):
     list_display = ('username', 'first_name', 'last_name', 'position', 'rfid_card', 'is_active')
-    search_fields = ('username', 'first_name', 'last_name', 'position', 'rfid_card', 'is_active')
+    list_filter = ('is_active', 'is_staff', 'groups')
+    search_fields = ('username', 'first_name', 'last_name', 'position', 'rfid_card')
 
     fieldsets = UserAdmin.fieldsets + (
-        ('RFID-карта', {'fields': ('rfid_card',)}),
+        ('Дополнительная информация', {'fields': ('position', 'rfid_card')}),
     )
 
     add_fieldsets = UserAdmin.add_fieldsets + (
-        ('RFID-карта', {'fields': ('rfid_card',)}),
+        ('Дополнительная информация', {'fields': ('position', 'rfid_card')}),
     )
+
