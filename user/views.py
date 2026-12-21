@@ -2,6 +2,7 @@ from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login
+from django.contrib.auth.decorators import login_required, user_passes_test
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
@@ -15,10 +16,9 @@ def _get_redirect_url(request, default='core:instrument_list'):
     return default
 
 
+@login_required
+@user_passes_test(lambda u: u.is_superuser)
 def register_view(request):
-    if request.user.is_authenticated:
-        return redirect('core:instrument_list')
-
     if request.method == 'POST':
         form = UserRegisterForm(request.POST)
         if form.is_valid():
@@ -26,8 +26,7 @@ def register_view(request):
             user.is_active = True
             user.save()
 
-            login(request, user, backend='django.contrib.auth.backends.ModelBackend')
-            messages.success(request, f'Добро пожаловать, {user.first_name}! Регистрация прошла успешно.')
+            messages.success(request, f'Сотрудник {user.first_name} {user.last_name} успешно зарегистрирован.')
             return redirect('core:instrument_list')
     else:
         form = UserRegisterForm()

@@ -44,10 +44,11 @@
                     <a class="nav-link" href="{% url 'core:issue_instrument' %}">Выдача</a>
                     <a class="nav-link" href="{% url 'core:return_instrument' %}">Сдача</a>
                     <a class="nav-link text-warning" href="{% url 'core:backup_view' %}">Бэкап</a>
-                    <a class="nav-link text-info" href="{% url 'core:sync_timecontrol' %}">Синхронизация</a>
+                    <a class="nav-link text-warning" href="{% url 'core:sync_timecontrol' %}">Синхронизация</a>
                 {% endif %}
                 {% if user.is_superuser %}
                     <a class="nav-link text-danger" href="{% url 'admin:index' %}">Админка</a>
+                    <a class="btn btn-success btn-sm" href="{% url 'register' %}">Регистрация</a>
                 {% endif %}
             {% endif %}
             {% if user.is_authenticated %}
@@ -63,7 +64,7 @@
             {% else %}
                 <a class="btn btn-outline-light btn-sm me-3" href="{% url 'rfid_login' %}">Войти по карте</a>
                 <a class="btn btn-outline-light btn-sm me-3" href="{% url 'login_password' %}">Войти по паролю</a>
-                <a class="btn btn-success btn-sm" href="{% url 'register' %}">Регистрация</a>
+
             {% endif %}
         </div>
     </div>
