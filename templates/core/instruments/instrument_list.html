@@ -114,8 +114,8 @@
             </a>
             {% endif %}
 
-            <!-- Кнопка "Удалить" (только для списанных и только суперпользователю) -->
-            {% if instrument.status == 'WRITTEN_OFF' and user.is_superuser %}
+            <!-- Кнопка "Удалить" (только для списанных) -->
+            {% if instrument.status == 'WRITTEN_OFF' %}
             <a href="{% url 'core:instrument_delete' instrument.pk %}" class="btn btn-sm btn-outline-danger"
                onclick="return confirm('Вы уверены, что хотите удалить инструмент {{ instrument.name }}? Это действие необратимо.');">
                 Удалить
