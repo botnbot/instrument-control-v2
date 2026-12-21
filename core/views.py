@@ -32,6 +32,10 @@ def is_storekeeper_or_admin(user):
     return user.is_superuser or user.groups.filter(name__in=['Администрация', 'Кладовщики']).exists()
 
 
+def is_admin_or_superuser(user):
+    return user.is_superuser or user.groups.filter(name='Администрация').exists()
+
+
 def is_superuser(user):
     return user.is_superuser
 
@@ -125,8 +129,11 @@ class InstrumentDeleteView(LoginRequiredMixin, DeleteView):
     success_url = reverse_lazy('core:instrument_list')
 
     def dispatch(self, request, *args, **kwargs):
-        if not request.user.is_superuser:
-            messages.error(request, "Удалять инструменты может только суперпользователь.")
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
+
+        if not is_admin_or_superuser(request.user):
+            messages.error(request, "Удалять инструменты может только администрация или суперпользователь.")
             return redirect('core:instrument_list')
 
         instrument = self.get_object()
@@ -148,8 +155,8 @@ class InstrumentDeleteView(LoginRequiredMixin, DeleteView):
 def write_off_instrument(request, pk):
     instrument = get_object_or_404(Instrument, pk=pk)
 
-    if not is_storekeeper_or_admin(request.user):
-        messages.error(request, "У вас нет прав на списание.")
+    if not is_admin_or_superuser(request.user):
+        messages.error(request, "У вас нет прав на списание инструментов. Действие доступно только администрации.")
         return redirect('core:instrument_list')
 
     if instrument.status != Instrument.STATUS_BROKEN:
@@ -359,6 +366,7 @@ class RelocationListView(ListView):
     def get_queryset(self):
         return Relocation.objects.select_related('instrument').order_by('-date')
 
+
 # === Создание перемещения ===
 class RelocationCreateView(StorekeeperRequiredMixin, CreateView):
     model = Relocation
@@ -374,6 +382,7 @@ class RelocationCreateView(StorekeeperRequiredMixin, CreateView):
         return initial
 
     # === Пометка сломанным ===
+
 
 @login_required
 @require_POST
@@ -485,6 +494,7 @@ def return_from_relocation(request, pk):
 
     return redirect('core:instrument_list')
 
+
 # ========== БЭКАП (PostgreSQL) ==========
 
 @user_passes_test(is_storekeeper_or_admin)
@@ -558,9 +568,13 @@ def backup_download(request, filename: str):
     )
 
 
-@user_passes_test(is_superuser)
+@login_required
 def restore_view(request):
-    """Восстановление из загруженного дампа базы (PostgreSQL) - только суперпользователь"""
+    """Восстановление из загруженного дампа базы (PostgreSQL) — администрация и суперпользователь"""
+    if not is_admin_or_superuser(request.user):
+        messages.error(request, "У вас нет прав на восстановление базы данных. Действие доступно только администрации.")
+        return redirect('core:backup_view')
+
     if request.method == 'POST' and request.FILES.get('backup_file'):
         uploaded_file = request.FILES['backup_file']
 
