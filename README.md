@@ -123,12 +123,7 @@ poetry run python manage.py migrate
 ```bash
 poetry run python manage.py createsuperuser
 ```
-Запустите сервер разработки:
-
-```bash
-poetry run python manage.py runserver 0.0.0.0:8001
-```
-Приложение будет доступно по адресу: http://127.0.0.1:8001
+Приложение будет доступно по адресу: http://192.168.10.6
 
 ## 🔐 Настройка окружения (.env)
 Создайте файл .env в корне проекта (рядом с manage.py) и заполните его:
@@ -140,18 +135,18 @@ DEBUG=True
 ALLOWED_HOSTS=192.168.10.6,127.0.0.1,localhost,192.168.10.6:8001
 CSRF_TRUSTED_ORIGINS=http://192.168.10.6:8000,http://127.0.0.1:8000,http://localhost:8000,http://192.168.10.6:8001
 ```
-# Интеграция с TimeControl
+## Интеграция с TimeControl
 ```bash
 TIMECONTROL_URL=http://127.0.0.1:5053/api
 TIMECONTROL_USER=api_user
 TIMECONTROL_PASSWORD=ваш_пароль
 ```
-# Длина RFID-карты (символов)
+## Длина RFID-карты (символов)
 ```bash
 RFID_CARD_LENGTH=10
 ```
 
-# PostgreSQL
+## PostgreSQL
 ```bash
 DB_ENGINE=django.db.backends.postgresql
 DB_NAME=instrument_db

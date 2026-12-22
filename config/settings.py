@@ -26,19 +26,16 @@ RFID_CARD_LENGTH = int(os.environ.get('RFID_CARD_LENGTH', 10))
 #     'ALLOWED_HOSTS',
 #     'localhost,127.0.0.1'
 # ).split(',')
-ALLOWED_HOSTS = ['*']
-
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+    if host.strip()
+]
 
 CSRF_TRUSTED_ORIGINS = [
-    'http://192.168.88.6',
-    'http://127.0.0.1:8000',
-    'http://localhost:8000',
-    'http://192.168.10.6:8000',
-    'http://192.168.88.6:8000',
-    'http://127.0.0.1:8001',
-    'http://localhost:8001',
-    'http://192.168.10.6:8001',
-    'http://192.168.88.6:8001',
+    origin.strip()
+    for origin in os.environ.get('CSRF_TRUSTED_ORIGINS', 'http://localhost,http://127.0.0.1').split(',')
+    if origin.strip()
 ]
 
 # Чтобы Django доверял заголовкам от Nginx
