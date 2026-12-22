@@ -25,7 +25,7 @@ make_listing.ps1
 
 logs/
 
-project_listing.txt
+project_listing*.txt
 *~
 make_listing.bat
-project_context.txt
+project_context*.txt
