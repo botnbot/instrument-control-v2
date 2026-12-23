@@ -296,12 +296,11 @@ def issue_instrument(request):
         assigned_to__isnull=True
     ).select_related('category')
 
-    return render(request, 'core/issue_instrument.html', {
+    return render(request, 'core/instruments/issue_instrument.html', {
         'user_to_assign': user_to_assign,
         'rfid_error': rfid_error,
         'available_instruments': available_instruments,
     })
-
 
 # === Сдача инструмента ===
 
@@ -349,7 +348,7 @@ def return_instrument(request):
             assigned_to=user_to_return
         ).select_related('category')
 
-    return render(request, 'core/return_instrument.html', {
+    return render(request, 'core/instruments/return_instrument.html', {
         'user_to_return': user_to_return,
         'rfid_error': rfid_error,
         'user_instruments': user_instruments,
