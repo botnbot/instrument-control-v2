@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Выдача инструмента{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2>Выдача инструмента</h2>
+
+    <!-- Шаг 1: Поиск сотрудника по RFID-карте -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">1. Идентификация сотрудника</h5>
+        </div>
+        <div class="card-body">
+            {% if rfid_error %}
+                <div class="alert alert-danger">{{ rfid_error }}</div>
+            {% endif %}
+
+            <form method="post" autocomplete="off">
+                {% csrf_token %}
+                <div class="row g-2 align-items-center">
+                    <div class="col-md-6">
+                        <input type="text" name="rfid_card" class="form-control"
+                               placeholder="Приложите карту сотрудника к считывателю..." autofocus required>
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-primary">Найти</button>
+                    </div>
+                </div>
+            </form>
+
+            {% if user_to_assign %}
+                <div class="alert alert-success mt-3 mb-0">
+                    <strong>Сотрудник:</strong> {{ user_to_assign.last_name }} {{ user_to_assign.first_name }}
+                    {% if user_to_assign.position %}({{ user_to_assign.position }}){% endif %}
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Шаг 2: Выбор и выдача инструмента -->
+    {% if user_to_assign %}
+    <div class="card shadow-sm">
+        <div class="card-header bg-success text-white">
+            <h5 class="mb-0">2. Выберите инструмент для выдачи</h5>
+        </div>
+        <div class="card-body">
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="user_id" value="{{ user_to_assign.pk }}">
+
+                <div class="mb-3">
+                    <label for="instrument_id" class="form-label">Доступные инструменты на складе</label>
+                    <select name="instrument_id" id="instrument_id" class="form-select" required>
+                        <option value="">-- Выберите инструмент --</option>
+                        {% for inst in available_instruments %}
+                            <option value="{{ inst.pk }}">
+                                {{ inst.inventory_N }} — {{ inst.name }} {% if inst.category %}({{ inst.category.name }}){% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <button type="submit" class="btn btn-success">Выдать инструмент</button>
+                <a href="{% url 'core:issue_instrument' %}" class="btn btn-secondary">Сбросить</a>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

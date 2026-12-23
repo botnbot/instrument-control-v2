@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Сдача инструмента{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2>Сдача инструмента на склад</h2>
+
+    <!-- Шаг 1: Поиск сотрудника по RFID-карте -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">1. Идентификация сотрудника</h5>
+        </div>
+        <div class="card-body">
+            {% if rfid_error %}
+                <div class="alert alert-danger">{{ rfid_error }}</div>
+            {% endif %}
+
+            <form method="post" autocomplete="off">
+                {% csrf_token %}
+                <div class="row g-2 align-items-center">
+                    <div class="col-md-6">
+                        <input type="text" name="rfid_card" class="form-control"
+                               placeholder="Приложите карту сотрудника к считывателю..." autofocus required>
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-primary">Найти</button>
+                    </div>
+                </div>
+            </form>
+
+            {% if user_to_return %}
+                <div class="alert alert-info mt-3 mb-0">
+                    <strong>Сотрудник:</strong> {{ user_to_return.last_name }} {{ user_to_return.first_name }}
+                    {% if user_to_return.position %}({{ user_to_return.position }}){% endif %}
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Шаг 2: Список инструментов, закреплённых за сотрудником -->
+    {% if user_to_return %}
+    <div class="card shadow-sm">
+        <div class="card-header bg-secondary text-white">
+            <h5 class="mb-0">2. Инструменты у сотрудника</h5>
+        </div>
+        <div class="card-body">
+            {% if user_instruments %}
+                <table class="table table-striped align-middle">
+                    <thead>
+                        <tr>
+                            <th>Инв. номер</th>
+                            <th>Наименование</th>
+                            <th>Категория</th>
+                            <th>Действие</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for inst in user_instruments %}
+                        <tr>
+                            <td>{{ inst.inventory_N }}</td>
+                            <td>{{ inst.name }}</td>
+                            <td>{{ inst.category.name|default:"—" }}</td>
+                            <td>
+                                <form method="post" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="instrument_id" value="{{ inst.pk }}">
+                                    <button type="submit" class="btn btn-sm btn-success">Принять на склад</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% else %}
+                <p class="text-muted mb-0">За этим сотрудником не числится выданного инструмента.</p>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
