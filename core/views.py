@@ -89,19 +89,33 @@ class InstrumentListView(ListView):
             .select_related('category', 'assigned_to')
             .prefetch_related('repairs')
         )
-        if self.request.GET.get('show_written_off') != '1':
+
+        # Фильтрация по статусу
+        status = self.request.GET.get('status', '').strip()
+        if status == 'ALL':
+            pass
+        elif status:
+            queryset = queryset.filter(status=status)
+        else:
+            # По умолчанию скрываем списанные
             queryset = queryset.exclude(status=Instrument.STATUS_WRITTEN_OFF)
-        category_id = self.request.GET.get('category')
-        if category_id:
-            queryset = queryset.filter(category_id=category_id)
+
+        # Поиск по инвентарному номеру или наименованию
+        query = self.request.GET.get('q', '').strip()
+        if query:
+            queryset = queryset.filter(
+                Q(inventory_N__icontains=query) |
+                Q(name__icontains=query)
+            )
+
         return queryset
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['categories'] = Category.objects.all()
-        context['show_written_off'] = self.request.GET.get('show_written_off') == '1'
+        context['status_choices'] = Instrument.STATUS_CHOICES
+        context['current_status'] = self.request.GET.get('status', '')
+        context['search_query'] = self.request.GET.get('q', '')
         return context
-
 
 class InstrumentDetailView(DetailView):
     model = Instrument

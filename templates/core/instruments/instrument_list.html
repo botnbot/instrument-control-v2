@@ -7,133 +7,166 @@
 <a href="{% url 'core:instrument_create' %}" class="btn btn-success mb-3">+ Добавить</a>
 {% endif %}
 
-<div class="mb-3 d-flex align-items-center gap-3 flex-wrap">
-    <form method="get">
-        <select name="category" class="form-select w-auto" onchange="this.form.submit()">
-            <option value="">Все категории</option>
-            {% for cat in categories %}
-            <option value="{{ cat.id }}" {% if request.GET.category == cat.id|stringformat:"s" %}selected{% endif %}>
-                {{ cat.name }}
-            </option>
+<!-- Панель живого поиска и фильтрации по статусу -->
+<form method="get" id="filter-form" class="mb-3 row g-2 align-items-start">
+    <div class="col-md-5 position-relative">
+        <div class="input-group">
+            <input type="text" name="q" id="instrument-live-search" class="form-control"
+                   value="{{ search_query }}"
+                   placeholder="Поиск по инв. номеру или названию..."
+                   autocomplete="off">
+            <button type="button" id="clear-filters-btn"
+                    class="btn btn-outline-secondary {% if not search_query and not current_status %}d-none{% endif %}"
+                    title="Сбросить фильтры">✕</button>
+        </div>
+        <div id="live-search-results" class="list-group position-absolute w-100 shadow-sm" style="z-index: 1050;"></div>
+    </div>
+
+    <div class="col-md-3">
+        <select name="status" id="status-filter" class="form-select">
+            <option value="" {% if current_status == '' %}selected{% endif %}>Все активные (без списанных)</option>
+            {% for code, label in status_choices %}
+                <option value="{{ code }}" {% if current_status == code %}selected{% endif %}>
+                    {{ label|capfirst }}
+                </option>
             {% endfor %}
+            <option value="ALL" {% if current_status == 'ALL' %}selected{% endif %}>Все (включая списанные)</option>
         </select>
-    </form>
+    </div>
+</form>
 
-    <form method="get" class="d-flex align-items-center">
-        {% if request.GET.category %}
-        <input type="hidden" name="category" value="{{ request.GET.category }}">
-        {% endif %}
-        <input type="checkbox" name="show_written_off" value="1" class="form-check-input me-2" id="show_written_off"
-               {% if request.GET.show_written_off == '1' %}checked{% endif %}
-               onchange="this.form.submit()">
-        <label for="show_written_off" class="form-check-label">Показывать списанные</label>
-    </form>
+<div id="instruments-table-container">
+    <div class="table-responsive">
+    <table class="table table-striped">
+        <thead class="table-dark">
+        <tr>
+            <th>Инв. номер</th>
+            <th>Наименование</th>
+            <th>Категория</th>
+            <th>Статус</th>
+            <th>Цена</th>
+            <th>Выдан</th>
+            <th>Общее время в ремонте</th>
+            {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
+            <th>Действия</th>
+            {% endif %}
+        </tr>
+        </thead>
+        <tbody>
+        {% for instrument in instruments %}
+        <tr>
+            <td><a href="{% url 'core:instrument_detail' instrument.pk %}">{{ instrument.inventory_N }}</a></td>
+            <td><a href="{% url 'core:instrument_detail' instrument.pk %}">{{ instrument.name }}</a></td>
+            <td>{{ instrument.category.name|default:"—" }}</td>
+            <td>
+                {% with badge=instrument.status_badge %}
+                <span class="badge bg-{{ badge.1 }}">{{ badge.0 }}</span>
+                {% endwith %}
+            </td>
+            <td>{{ instrument.price }} ₽</td>
+            <td>
+                {% if instrument.assigned_to %}
+                    {{ instrument.assigned_to.first_name|default:instrument.assigned_to.username }} {{ instrument.assigned_to.last_name }}
+                {% else %}
+                    —
+                {% endif %}
+            </td>
+            <td>{{ instrument.total_repair_duration }} дн.</td>
+            {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
+            <td class="d-flex gap-1">
+                <a href="{% url 'core:instrument_update' instrument.pk %}" class="btn btn-sm btn-outline-primary">Редактировать</a>
+
+                {% if instrument.status == 'IN_USE' or instrument.status == 'BROKEN' %}
+                <a href="{% url 'core:repair_create' %}?instrument={{ instrument.pk }}" class="btn btn-sm btn-warning">
+                    Сдать в ремонт
+                </a>
+                {% endif %}
+
+                {% if instrument.status == 'IN_USE' %}
+                <form method="post" action="{% url 'core:instrument_mark_broken' instrument.pk %}" class="d-inline"
+                      onsubmit="return confirm('Отметить инструмент {{ instrument.name }} как сломанный?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-secondary">Пометить сломанным</button>
+                </form>
+                {% endif %}
+
+                <!-- Кнопка "Списать" (только для сломанных) -->
+                {% if instrument.status == 'BROKEN' %}
+                <button type="button" class="btn btn-sm btn-danger" data-bs-toggle="modal"
+                        data-bs-target="#writeOffModalList"
+                        data-instrument-id="{{ instrument.pk }}" data-instrument-name="{{ instrument.name }}">
+                    Списать
+                </button>
+                {% endif %}
+
+                <!-- Кнопка "Вернуть из ремонта" -->
+                {% if instrument.status == 'IN_REPAIR' %}
+                <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal"
+                        data-bs-target="#returnFromRepairModal"
+                        data-instrument-id="{{ instrument.pk }}" data-instrument-name="{{ instrument.name }}">
+                    Вернуть из ремонта
+                </button>
+                {% endif %}
+
+                <!-- Кнопка "Вернуть на склад" / "Переместить" -->
+                {% if instrument.status == 'RELOCATED' %}
+                <form method="post" action="{% url 'core:instrument_return_from_relocation' instrument.pk %}" class="d-inline"
+                      onsubmit="return confirm('Вернуть инструмент {{ instrument.name }} на склад?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-success">Вернуть на склад</button>
+                </form>
+                {% elif instrument.status == 'IN_USE' %}
+                <a href="{% url 'core:relocation_create' %}?instrument={{ instrument.pk }}" class="btn btn-sm btn-info">
+                    Переместить
+                </a>
+                {% endif %}
+
+                <!-- Кнопка "Удалить" (только для списанных) -->
+                {% if instrument.status == 'WRITTEN_OFF' %}
+                <a href="{% url 'core:instrument_delete' instrument.pk %}" class="btn btn-sm btn-outline-danger"
+                   onclick="return confirm('Вы уверены, что хотите удалить инструмент {{ instrument.name }}? Это действие необратимо.');">
+                    Удалить
+                </a>
+                {% endif %}
+            </td>
+            {% endif %}
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="8" class="text-center">Инструменты не найдены.</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+
+    {% if is_paginated %}
+    <nav aria-label="Page navigation" class="mt-4">
+        <ul class="pagination justify-content-center">
+            {% if page_obj.has_previous %}
+            <li class="page-item">
+                <a class="page-link" href="?page=1{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if current_status %}&status={{ current_status }}{% endif %}">« Первая</a>
+            </li>
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if current_status %}&status={{ current_status }}{% endif %}">Предыдущая</a>
+            </li>
+            {% endif %}
+            <li class="page-item active">
+                <span class="page-link">Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+            </li>
+            {% if page_obj.has_next %}
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if current_status %}&status={{ current_status }}{% endif %}">Следующая</a>
+            </li>
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if current_status %}&status={{ current_status }}{% endif %}">Последняя »</a>
+            </li>
+            {% endif %}
+        </ul>
+    </nav>
+    {% endif %}
 </div>
-<div class="table-responsive">
-<table class="table table-striped">
-    <thead class="table-dark">
-    <tr>
-        <th>Инв. номер</th>
-        <th>Наименование</th>
-        <th>Категория</th>
-        <th>Статус</th>
-        <th>Цена</th>
-        <th>Выдан</th>
-        <th>Общее время в ремонте</th>
-        {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
-        <th>Действия</th>
-        {% endif %}
-    </tr>
-    </thead>
-    <tbody>
-    {% for instrument in instruments %}
-    <tr>
-        <td><a href="{% url 'core:instrument_detail' instrument.pk %}">{{ instrument.inventory_N }}</a></td>
-        <td><a href="{% url 'core:instrument_detail' instrument.pk %}">{{ instrument.name }}</a></td>
-        <td>{{ instrument.category.name|default:"—" }}</td>
-        <td>
-            {% with badge=instrument.status_badge %}
-            <span class="badge bg-{{ badge.1 }}">{{ badge.0 }}</span>
-            {% endwith %}
-        </td>
-        <td>{{ instrument.price }} ₽</td>
-        <td>
-            {% if instrument.assigned_to %}
-                {{ instrument.assigned_to.first_name|default:instrument.assigned_to.username }} {{ instrument.assigned_to.last_name }}
-            {% else %}
-                —
-            {% endif %}
-        </td>
-        <td>{{ instrument.total_repair_duration }} дн.</td>
-        {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
-        <td class="d-flex gap-1">
-            <a href="{% url 'core:instrument_update' instrument.pk %}" class="btn btn-sm btn-outline-primary">Редактировать</a>
-
-            {% if instrument.status == 'IN_USE' or instrument.status == 'BROKEN' %}
-            <a href="{% url 'core:repair_create' %}?instrument={{ instrument.pk }}" class="btn btn-sm btn-warning">
-                Сдать в ремонт
-            </a>
-            {% endif %}
-
-            {% if instrument.status == 'IN_USE' %}
-            <form method="post" action="{% url 'core:instrument_mark_broken' instrument.pk %}" class="d-inline"
-                  onsubmit="return confirm('Отметить инструмент {{ instrument.name }} как сломанный?');">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-sm btn-secondary">Пометить сломанным</button>
-            </form>
-            {% endif %}
-
-            <!-- Кнопка "Списать" (только для сломанных) -->
-            {% if instrument.status == 'BROKEN' %}
-            <button type="button" class="btn btn-sm btn-danger" data-bs-toggle="modal"
-                    data-bs-target="#writeOffModalList"
-                    data-instrument-id="{{ instrument.pk }}" data-instrument-name="{{ instrument.name }}">
-                Списать
-            </button>
-            {% endif %}
-
-            <!-- Кнопка "Вернуть из ремонта" -->
-            {% if instrument.status == 'IN_REPAIR' %}
-            <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal"
-                    data-bs-target="#returnFromRepairModal"
-                    data-instrument-id="{{ instrument.pk }}" data-instrument-name="{{ instrument.name }}">
-                Вернуть из ремонта
-            </button>
-            {% endif %}
-
-            <!-- Кнопка "Вернуть на склад" / "Переместить" -->
-            {% if instrument.status == 'RELOCATED' %}
-            <form method="post" action="{% url 'core:instrument_return_from_relocation' instrument.pk %}" class="d-inline"
-                  onsubmit="return confirm('Вернуть инструмент {{ instrument.name }} на склад?');">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-sm btn-success">Вернуть на склад</button>
-            </form>
-            {% elif instrument.status == 'IN_USE' %}
-            <a href="{% url 'core:relocation_create' %}?instrument={{ instrument.pk }}" class="btn btn-sm btn-info">
-                Переместить
-            </a>
-            {% endif %}
-
-            <!-- Кнопка "Удалить" (только для списанных) -->
-            {% if instrument.status == 'WRITTEN_OFF' %}
-            <a href="{% url 'core:instrument_delete' instrument.pk %}" class="btn btn-sm btn-outline-danger"
-               onclick="return confirm('Вы уверены, что хотите удалить инструмент {{ instrument.name }}? Это действие необратимо.');">
-                Удалить
-            </a>
-            {% endif %}
-        </td>
-        {% endif %}
-    </tr>
-    {% empty %}
-    <tr>
-        <td colspan="8" class="text-center">Инструментов пока нет.</td>
-    </tr>
-    {% endfor %}
-    </tbody>
-</table>
-</div>
-
-
+<!-- Модальное окно списания -->
 <div class="modal fade" id="writeOffModalList" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -160,21 +193,7 @@
     </div>
 </div>
 
-<script>
-    document.addEventListener('DOMContentLoaded', function() {
-        const writeOffModal = document.getElementById('writeOffModalList');
-        writeOffModal.addEventListener('show.bs.modal', function(event) {
-            const button = event.relatedTarget;
-            const instrumentId = button.getAttribute('data-instrument-id');
-            const instrumentName = button.getAttribute('data-instrument-name');
-
-            const form = document.getElementById('writeOffFormList');
-            form.action = '/instruments/' + instrumentId + '/write-off/';
-            document.getElementById('modalInstrumentNameList').innerHTML = 'Вы уверены, что хотите списать <strong>' + instrumentName + '</strong>?';
-        });
-    });
-</script>
-
+<!-- Модальное окно возврата из ремонта -->
 <div class="modal fade" id="returnFromRepairModal" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -206,8 +225,24 @@
 </div>
 
 <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        const returnModal = document.getElementById('returnFromRepairModal');
+document.addEventListener('DOMContentLoaded', function() {
+    // --- Модальные окна ---
+    const writeOffModal = document.getElementById('writeOffModalList');
+    if (writeOffModal) {
+        writeOffModal.addEventListener('show.bs.modal', function(event) {
+            const button = event.relatedTarget;
+            const instrumentId = button.getAttribute('data-instrument-id');
+            const instrumentName = button.getAttribute('data-instrument-name');
+
+            const form = document.getElementById('writeOffFormList');
+            form.action = '/instruments/' + instrumentId + '/write-off/';
+            document.getElementById('modalInstrumentNameList').innerHTML =
+                'Вы уверены, что хотите списать <strong>' + instrumentName + '</strong>?';
+        });
+    }
+
+    const returnModal = document.getElementById('returnFromRepairModal');
+    if (returnModal) {
         returnModal.addEventListener('show.bs.modal', function(event) {
             const button = event.relatedTarget;
             const instrumentId = button.getAttribute('data-instrument-id');
@@ -215,34 +250,103 @@
 
             const form = document.getElementById('returnFromRepairForm');
             form.action = '/instruments/' + instrumentId + '/return-from-repair/';
-            document.getElementById('modalReturnInstrumentName').innerHTML = 'Вернуть инструмент <strong>' + instrumentName + '</strong> из ремонта?';
+            document.getElementById('modalReturnInstrumentName').innerHTML =
+                'Вернуть инструмент <strong>' + instrumentName + '</strong> из ремонта?';
         });
-    });
-</script>
+    }
 
-{% if is_paginated %}
-<nav aria-label="Page navigation" class="mt-4">
-    <ul class="pagination justify-content-center">
-        {% if page_obj.has_previous %}
-        <li class="page-item">
-            <a class="page-link" href="?page=1{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">« Первая</a>
-        </li>
-        <li class="page-item">
-            <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">Предыдущая</a>
-        </li>
-        {% endif %}
-        <li class="page-item active">
-            <span class="page-link">Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
-        </li>
-        {% if page_obj.has_next %}
-        <li class="page-item">
-            <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">Следующая</a>
-        </li>
-        <li class="page-item">
-            <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if request.GET.category %}&category={{ request.GET.category }}{% endif %}{% if request.GET.show_written_off %}&show_written_off=1{% endif %}">Последняя »</a>
-        </li>
-        {% endif %}
-    </ul>
-</nav>
-{% endif %}
+    // --- Живой поиск и динамическое обновление таблицы ---
+    const searchInput = document.getElementById('instrument-live-search');
+    const resultsBox = document.getElementById('live-search-results');
+    const statusSelect = document.getElementById('status-filter');
+    const clearBtn = document.getElementById('clear-filters-btn');
+    const tableContainer = document.getElementById('instruments-table-container');
+    let debounceTimer = null;
+
+    function toggleClearButton() {
+        if (!clearBtn) return;
+        const hasFilters = searchInput.value.trim().length > 0 || statusSelect.value !== '';
+        clearBtn.classList.toggle('d-none', !hasFilters);
+    }
+
+    function updateTable() {
+        toggleClearButton();
+        const params = new URLSearchParams();
+        const q = searchInput.value.trim();
+        const status = statusSelect.value;
+
+        if (q) params.set('q', q);
+        if (status) params.set('status', status);
+
+        const newUrl = `${window.location.pathname}${params.toString() ? '?' + params.toString() : ''}`;
+        window.history.replaceState({}, '', newUrl);
+
+        fetch(newUrl)
+            .then(response => response.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                const newContainer = doc.getElementById('instruments-table-container');
+                if (newContainer && tableContainer) {
+                    tableContainer.innerHTML = newContainer.innerHTML;
+                }
+            });
+    }
+
+    function updateDropdown(query) {
+        if (query.length < 2) {
+            resultsBox.innerHTML = '';
+            return;
+        }
+
+        fetch(`/api/search-instruments/?q=${encodeURIComponent(query)}`)
+            .then(response => response.json())
+            .then(data => {
+                resultsBox.innerHTML = '';
+                if (data.results.length === 0) {
+                    resultsBox.innerHTML = '<div class="list-group-item text-muted">Ничего не найдено</div>';
+                    return;
+                }
+                data.results.forEach(item => {
+                    const link = document.createElement('a');
+                    link.href = `/instruments/${item.id}/`;
+                    link.className = 'list-group-item list-group-item-action';
+                    link.textContent = item.text;
+                    resultsBox.appendChild(link);
+                });
+            });
+    }
+
+    searchInput.addEventListener('input', function() {
+        clearTimeout(debounceTimer);
+        const query = this.value.trim();
+        toggleClearButton();
+
+        debounceTimer = setTimeout(() => {
+            updateTable();
+            updateDropdown(query);
+        }, 300);
+    });
+
+    statusSelect.addEventListener('change', function() {
+        resultsBox.innerHTML = '';
+        updateTable();
+    });
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function() {
+            searchInput.value = '';
+            statusSelect.value = '';
+            resultsBox.innerHTML = '';
+            updateTable();
+        });
+    }
+
+    document.addEventListener('click', function(e) {
+        if (!searchInput.contains(e.target) && !resultsBox.contains(e.target)) {
+            resultsBox.innerHTML = '';
+        }
+    });
+});
+</script>
 {% endblock %}
