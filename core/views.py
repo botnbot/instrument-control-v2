@@ -296,11 +296,13 @@ def issue_instrument(request):
         assigned_to__isnull=True
     ).select_related('category')
 
-    return render(request, 'core/instruments/issue_instrument.html', {
+    return render(request, 'core/instruments/issue_instrument.html',
+    {
         'user_to_assign': user_to_assign,
         'rfid_error': rfid_error,
-        'available_instruments': available_instruments,
-    })
+        'available_instruments': available_instruments,'debug': settings.DEBUG,
+        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
+            })
 
 # === Сдача инструмента ===
 
@@ -352,6 +354,8 @@ def return_instrument(request):
         'user_to_return': user_to_return,
         'rfid_error': rfid_error,
         'user_instruments': user_instruments,
+        'debug': settings.DEBUG,
+        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
     })
 
 

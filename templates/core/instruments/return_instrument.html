@@ -5,7 +5,7 @@
 <div class="container mt-4">
     <h2>Сдача инструмента на склад</h2>
 
-    <!-- Шаг 1: Поиск сотрудника по RFID-карте -->
+    <!-- Шаг 1: Идентификация сотрудника по карте -->
     <div class="card shadow-sm mb-4">
         <div class="card-header bg-primary text-white">
             <h5 class="mb-0">1. Идентификация сотрудника</h5>
@@ -15,23 +15,42 @@
                 <div class="alert alert-danger">{{ rfid_error }}</div>
             {% endif %}
 
-            <form method="post" autocomplete="off">
+            {% if not user_to_return %}
+                <p class="text-muted text-center mb-2">Приложите карту сотрудника к считывателю</p>
+            {% endif %}
+
+            <form method="post" id="rfid-search-form" autocomplete="off">
                 {% csrf_token %}
-                <div class="row g-2 align-items-center">
-                    <div class="col-md-6">
-                        <input type="text" name="rfid_card" class="form-control"
-                               placeholder="Приложите карту сотрудника к считывателю..." autofocus required>
+
+                <div id="rfid-input-container" {% if not debug %}style="position: absolute; left: -9999px; opacity: 0;"{% endif %}>
+                    <div class="row g-2 align-items-center">
+                        <div class="col-md-6">
+                            <input type="text" name="rfid_card" id="rfid-card-input" class="form-control"
+                                   placeholder="Номер карты (для отладки)..."
+                                   {% if not user_to_return %}autofocus{% endif %} required>
+                        </div>
+                        <div class="col-auto">
+                            <button type="submit" class="btn btn-primary" id="rfid-submit-btn">Найти</button>
+                        </div>
                     </div>
-                    <div class="col-auto">
-                        <button type="submit" class="btn btn-primary">Найти</button>
+                </div>
+
+                <div id="rfid-loading-container" class="d-none text-center my-2">
+                    <p class="text-muted small mb-1">Считывание карты...</p>
+                    <div class="progress mx-auto" style="height: 20px; max-width: 400px;">
+                        <div id="rfid-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+                             role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
                     </div>
                 </div>
             </form>
 
             {% if user_to_return %}
-                <div class="alert alert-info mt-3 mb-0">
-                    <strong>Сотрудник:</strong> {{ user_to_return.last_name }} {{ user_to_return.first_name }}
-                    {% if user_to_return.position %}({{ user_to_return.position }}){% endif %}
+                <div class="alert alert-info mb-0 d-flex justify-content-between align-items-center">
+                    <div>
+                        <strong>Сотрудник:</strong> {{ user_to_return.last_name }} {{ user_to_return.first_name }}
+                        {% if user_to_return.position %}({{ user_to_return.position }}){% endif %}
+                    </div>
+                    <a href="{% url 'core:return_instrument' %}" class="btn btn-outline-primary btn-sm">Сменить сотрудника</a>
                 </div>
             {% endif %}
         </div>
@@ -78,4 +97,60 @@
     </div>
     {% endif %}
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const rfidForm = document.getElementById('rfid-search-form');
+    const cardInput = document.getElementById('rfid-card-input');
+    const loadingContainer = document.getElementById('rfid-loading-container');
+    const rfidSubmitBtn = document.getElementById('rfid-submit-btn');
+    const progressBar = document.getElementById('rfid-progress-bar');
+
+    const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
+    const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
+    const hasUser = "{{ user_to_return|yesno:'true,false' }}" === "true";
+    let isSubmittingRfid = false;
+
+    if (cardInput && rfidForm && !hasUser) {
+        if (!isDebug) {
+            cardInput.focus();
+            document.addEventListener('click', function(e) {
+                if (!isSubmittingRfid && e.target.tagName !== 'A' && e.target.tagName !== 'BUTTON') {
+                    cardInput.focus();
+                }
+            });
+
+            cardInput.addEventListener('input', function() {
+                if (!isSubmittingRfid && this.value.trim().length >= cardLength) {
+                    showLoadingAndSubmit();
+                }
+            });
+        }
+
+        rfidForm.addEventListener('submit', function(e) {
+            if (!isDebug && !isSubmittingRfid) {
+                e.preventDefault();
+                showLoadingAndSubmit();
+            }
+        });
+    }
+
+    function showLoadingAndSubmit() {
+        isSubmittingRfid = true;
+        if (rfidSubmitBtn) rfidSubmitBtn.classList.add('d-none');
+        if (loadingContainer) loadingContainer.classList.remove('d-none');
+
+        let width = 0;
+        const interval = setInterval(function() {
+            if (width >= 100) {
+                clearInterval(interval);
+                rfidForm.submit();
+            } else {
+                width += 4;
+                if (progressBar) progressBar.style.width = width + '%';
+            }
+        }, 40);
+    }
+});
+</script>
 {% endblock %}

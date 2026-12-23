@@ -5,7 +5,7 @@
 <div class="container mt-4">
     <h2>Выдача инструмента</h2>
 
-    <!-- Шаг 1: Поиск сотрудника по RFID-карте -->
+    <!-- Шаг 1: Идентификация сотрудника по карте -->
     <div class="card shadow-sm mb-4">
         <div class="card-header bg-primary text-white">
             <h5 class="mb-0">1. Идентификация сотрудника</h5>
@@ -15,56 +15,181 @@
                 <div class="alert alert-danger">{{ rfid_error }}</div>
             {% endif %}
 
-            <form method="post" autocomplete="off">
+            {% if not user_to_assign %}
+                <p class="text-muted text-center mb-2">Приложите карту сотрудника к считывателю</p>
+            {% endif %}
+
+            <form method="post" id="rfid-search-form" autocomplete="off">
                 {% csrf_token %}
-                <div class="row g-2 align-items-center">
-                    <div class="col-md-6">
-                        <input type="text" name="rfid_card" class="form-control"
-                               placeholder="Приложите карту сотрудника к считывателю..." autofocus required>
+
+                <div id="rfid-input-container" {% if not debug %}style="position: absolute; left: -9999px; opacity: 0;"{% endif %}>
+                    <div class="row g-2 align-items-center">
+                        <div class="col-md-6">
+                            <input type="text" name="rfid_card" id="rfid-card-input" class="form-control"
+                                   placeholder="Номер карты (для отладки)..."
+                                   {% if not user_to_assign %}autofocus{% endif %} required>
+                        </div>
+                        <div class="col-auto">
+                            <button type="submit" class="btn btn-primary" id="rfid-submit-btn">Найти</button>
+                        </div>
                     </div>
-                    <div class="col-auto">
-                        <button type="submit" class="btn btn-primary">Найти</button>
+                </div>
+
+                <div id="rfid-loading-container" class="d-none text-center my-2">
+                    <p class="text-muted small mb-1">Считывание карты...</p>
+                    <div class="progress mx-auto" style="height: 20px; max-width: 400px;">
+                        <div id="rfid-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+                             role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
                     </div>
                 </div>
             </form>
 
             {% if user_to_assign %}
-                <div class="alert alert-success mt-3 mb-0">
-                    <strong>Сотрудник:</strong> {{ user_to_assign.last_name }} {{ user_to_assign.first_name }}
-                    {% if user_to_assign.position %}({{ user_to_assign.position }}){% endif %}
+                <div class="alert alert-success mb-0 d-flex justify-content-between align-items-center">
+                    <div>
+                        <strong>Сотрудник:</strong> {{ user_to_assign.last_name }} {{ user_to_assign.first_name }}
+                        {% if user_to_assign.position %}({{ user_to_assign.position }}){% endif %}
+                    </div>
+                    <a href="{% url 'core:issue_instrument' %}" class="btn btn-outline-success btn-sm">Сменить сотрудника</a>
                 </div>
             {% endif %}
         </div>
     </div>
 
-    <!-- Шаг 2: Выбор и выдача инструмента -->
+    <!-- Шаг 2: Живой поиск и выдача инструмента -->
     {% if user_to_assign %}
     <div class="card shadow-sm">
         <div class="card-header bg-success text-white">
             <h5 class="mb-0">2. Выберите инструмент для выдачи</h5>
         </div>
         <div class="card-body">
-            <form method="post">
+            <form method="post" id="issue-form">
                 {% csrf_token %}
                 <input type="hidden" name="user_id" value="{{ user_to_assign.pk }}">
+                <input type="hidden" name="instrument_id" id="id_instrument" required>
 
                 <div class="mb-3">
-                    <label for="instrument_id" class="form-label">Доступные инструменты на складе</label>
-                    <select name="instrument_id" id="instrument_id" class="form-select" required>
-                        <option value="">-- Выберите инструмент --</option>
-                        {% for inst in available_instruments %}
-                            <option value="{{ inst.pk }}">
-                                {{ inst.inventory_N }} — {{ inst.name }} {% if inst.category %}({{ inst.category.name }}){% endif %}
-                            </option>
-                        {% endfor %}
-                    </select>
+                    <label for="instrument-search" class="form-label">Инструмент (Инв. номер или Название)</label>
+                    <input type="text" id="instrument-search" class="form-control"
+                           placeholder="Начните вводить инвентарный номер или название..."
+                           autocomplete="off" autofocus required>
+                    <div id="search-results" class="list-group mt-1"></div>
                 </div>
 
-                <button type="submit" class="btn btn-success">Выдать инструмент</button>
+                <!-- Скрытый список доступных на складе инструментов для мгновенного поиска -->
+                <select id="available-instruments-data" class="d-none">
+                    {% for inst in available_instruments %}
+                        <option value="{{ inst.pk }}"
+                                data-text="{{ inst.inventory_N }} — {{ inst.name }}{% if inst.category %} ({{ inst.category.name }}){% endif %}">
+                        </option>
+                    {% endfor %}
+                </select>
+
+                <button type="submit" class="btn btn-success" id="issue-submit-btn" disabled>Выдать инструмент</button>
                 <a href="{% url 'core:issue_instrument' %}" class="btn btn-secondary">Сбросить</a>
             </form>
         </div>
     </div>
     {% endif %}
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // --- Логика считывания RFID-карты (как на странице входа) ---
+    const rfidForm = document.getElementById('rfid-search-form');
+    const cardInput = document.getElementById('rfid-card-input');
+    const loadingContainer = document.getElementById('rfid-loading-container');
+    const rfidSubmitBtn = document.getElementById('rfid-submit-btn');
+    const progressBar = document.getElementById('rfid-progress-bar');
+
+    const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
+    const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
+    const hasUser = "{{ user_to_assign|yesno:'true,false' }}" === "true";
+    let isSubmittingRfid = false;
+
+    if (cardInput && rfidForm && !hasUser) {
+        if (!isDebug) {
+            cardInput.focus();
+            document.addEventListener('click', function(e) {
+                if (!isSubmittingRfid && e.target.tagName !== 'A' && e.target.tagName !== 'BUTTON') {
+                    cardInput.focus();
+                }
+            });
+
+            cardInput.addEventListener('input', function() {
+                if (!isSubmittingRfid && this.value.trim().length >= cardLength) {
+                    showLoadingAndSubmit();
+                }
+            });
+        }
+
+        rfidForm.addEventListener('submit', function(e) {
+            if (!isDebug && !isSubmittingRfid) {
+                e.preventDefault();
+                showLoadingAndSubmit();
+            }
+        });
+    }
+
+    function showLoadingAndSubmit() {
+        isSubmittingRfid = true;
+        if (rfidSubmitBtn) rfidSubmitBtn.classList.add('d-none');
+        if (loadingContainer) loadingContainer.classList.remove('d-none');
+
+        let width = 0;
+        const interval = setInterval(function() {
+            if (width >= 100) {
+                clearInterval(interval);
+                rfidForm.submit();
+            } else {
+                width += 4;
+                if (progressBar) progressBar.style.width = width + '%';
+            }
+        }, 40);
+    }
+
+    // --- Логика живого поиска инструмента ---
+    const searchInput = document.getElementById('instrument-search');
+    const resultsBox = document.getElementById('search-results');
+    const hiddenInput = document.getElementById('id_instrument');
+    const issueSubmitBtn = document.getElementById('issue-submit-btn');
+    const options = Array.from(document.querySelectorAll('#available-instruments-data option'));
+
+    if (searchInput && resultsBox && hiddenInput && issueSubmitBtn) {
+        searchInput.addEventListener('input', function() {
+            const query = this.value.trim().toLowerCase();
+            hiddenInput.value = '';
+            issueSubmitBtn.disabled = true;
+            resultsBox.innerHTML = '';
+
+            if (query.length < 1) {
+                return;
+            }
+
+            const matches = options
+                .filter(opt => opt.dataset.text.toLowerCase().includes(query))
+                .slice(0, 10);
+
+            if (matches.length === 0) {
+                resultsBox.innerHTML = '<div class="list-group-item text-muted">Доступный инструмент не найден</div>';
+                return;
+            }
+
+            matches.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'list-group-item list-group-item-action';
+                btn.textContent = opt.dataset.text;
+                btn.onclick = function() {
+                    searchInput.value = opt.dataset.text;
+                    hiddenInput.value = opt.value;
+                    issueSubmitBtn.disabled = false;
+                    resultsBox.innerHTML = '';
+                };
+                resultsBox.appendChild(btn);
+            });
+        });
+    }
+});
+</script>
 {% endblock %}
