@@ -34,54 +34,81 @@
 </head>
 <body>
 <!-- Навигационная панель -->
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-0">
-    <div class="container-fluid px-3">
-        <a class="navbar-brand d-flex align-items-center me-2" href="{% url 'core:instrument_list' %}">
-            <img src="{% static 'images/logo.png' %}" alt="Логотип" height="28" class="me-2">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+    <div class="container-fluid px-4">
+        <a class="navbar-brand d-flex align-items-center" href="{% url 'core:instrument_list' %}">
+            <img src="{% static 'images/logo.png' %}" alt="Логотип" height="30" class="me-2">
             🛠️ Учёт инструментов
         </a>
-
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar"
-                aria-controls="mainNavbar" aria-expanded="false" aria-label="Переключить навигацию">
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"
+                aria-controls="navbarNav" aria-expanded="false" aria-label="Переключить навигацию">
             <span class="navbar-toggler-icon"></span>
         </button>
 
-        <div class="collapse navbar-collapse" id="mainNavbar">
-            <div class="navbar-nav me-auto flex-wrap">
-                <a class="nav-link" href="{% url 'core:instrument_list' %}">Инструменты</a>
-                <a class="nav-link" href="{% url 'core:repairer_list' %}">Ремонтники</a>
-                <a class="nav-link" href="{% url 'core:repair_list' %}">Ремонты</a>
-                <a class="nav-link" href="{% url 'core:relocation_list' %}">Перемещения</a>
-                {% if user.is_authenticated %}
-                    {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
-                        <a class="nav-link" href="{% url 'core:issue_instrument' %}">Выдача</a>
-                        <a class="nav-link" href="{% url 'core:return_instrument' %}">Сдача</a>
-                        <a class="nav-link text-warning" href="{% url 'core:backup_view' %}">Бэкап</a>
-                        <a class="nav-link text-info" href="{% url 'core:sync_timecontrol' %}">Синхронизация</a>
-                    {% endif %}
-                    {% if user.is_superuser %}
-                        <a class="nav-link text-success" href="{% url 'register' %}">Регистрация</a>
-                        <a class="nav-link text-danger" href="{% url 'admin:index' %}">Админка</a>
-                    {% endif %}
-                {% endif %}
-            </div>
+        <div class="collapse navbar-collapse" id="navbarNav">
+            <!-- Левая часть меню: текстовые ссылки разделов + акцентные кнопки Выдача/Сдача -->
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 align-items-lg-center">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'core:instrument_list' %}">Инструменты</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'core:repairer_list' %}">Ремонтники</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'core:repair_list' %}">Ремонты</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'core:relocation_list' %}">Перемещения</a>
+                </li>
 
-            <div class="d-flex align-items-center ms-auto mt-2 mt-lg-0">
+                {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
+                <li class="nav-item ms-lg-3 my-1 my-lg-0">
+                    <a class="btn btn-success btn-sm fw-semibold px-3 shadow-sm" href="{% url 'core:issue_instrument' %}">Выдача</a>
+                </li>
+                <li class="nav-item ms-lg-2 my-1 my-lg-0">
+                    <a class="btn btn-primary btn-sm fw-semibold px-3 shadow-sm" href="{% url 'core:return_instrument' %}">Сдача</a>
+                </li>
+                {% endif %}
+            </ul>
+
+            <!-- Правая часть меню: служебные ссылки + профиль -->
+            <ul class="navbar-nav ms-auto align-items-lg-center">
+                {% if user.is_superuser %}
+                <li class="nav-item">
+                    <a class="nav-link text-warning" href="{% url 'core:backup_view' %}">Бэкап</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link text-warning" href="{% url 'core:sync_timecontrol' %}">Синхронизация</a>
+                </li>
+                <li class="nav-item me-lg-3">
+                    <a class="nav-link text-danger" href="{% url 'admin:index' %}">Админка</a>
+                </li>
+                {% endif %}
+
                 {% if user.is_authenticated %}
-                    <div class="text-white text-end me-3 text-nowrap" style="line-height: 1.15;">
-                        <div class="small text-secondary" style="font-size: 0.75rem;">Вы вошли как:</div>
-                        <div class="fw-bold">{{ user.first_name }} {{ user.last_name }}</div>
-                        <div class="small text-secondary" style="font-size: 0.75rem;">{{ user.position|default:"Должность не указана" }}</div>
-                    </div>
+                <li class="nav-item d-flex align-items-center">
+                    <span class="navbar-text text-light me-3 small lh-1 text-end">
+                        <span class="text-secondary d-block" style="font-size: 0.72rem;">Вы вошли как:</span>
+                        <strong>{{ user.first_name|default:user.username }} {{ user.last_name }}</strong>
+                        {% if user.position %}<span class="text-secondary d-block" style="font-size: 0.72rem;">{{ user.position }}</span>{% endif %}
+                    </span>
                     <form method="post" action="{% url 'logout' %}" class="d-inline">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-outline-light btn-sm">Выйти</button>
                     </form>
+                </li>
                 {% else %}
+                <li class="nav-item">
                     <a class="btn btn-outline-light btn-sm me-2" href="{% url 'rfid_login' %}">Войти по карте</a>
-                    <a class="btn btn-outline-light btn-sm" href="{% url 'login_password' %}">Войти по паролю</a>
+                </li>
+                <li class="nav-item">
+                    <a class="btn btn-outline-light btn-sm me-2" href="{% url 'login_password' %}">Войти по паролю</a>
+                </li>
+                <li class="nav-item">
+                    <a class="btn btn-success btn-sm" href="{% url 'register' %}">Регистрация</a>
+                </li>
                 {% endif %}
-            </div>
+            </ul>
         </div>
     </div>
 </nav>
