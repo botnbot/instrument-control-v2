@@ -198,6 +198,10 @@ class Consumables(models.Model):
         default=0,
         verbose_name="Количество на складе",
     )
+    min_quantity = models.PositiveIntegerField(
+        default=0,
+        verbose_name="минимальное количество на складе",
+    )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата добавления")
 
     class Meta:

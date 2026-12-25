@@ -37,7 +37,7 @@ class RelocationAdmin(admin.ModelAdmin):
 
 @admin.register(Consumables)
 class ConsumablesAdmin(admin.ModelAdmin):
-    list_display = ('name', 'price', 'quantity', 'created_at')
+    list_display = ('name', 'price', 'quantity', 'created_at', 'min_quantity')
     search_fields = ('name',)
 
 

@@ -721,6 +721,7 @@ def consumable_create(request):
         name = request.POST.get('name', '').strip()
         price_raw = request.POST.get('price', '0').replace(',', '.').strip()
         quantity_raw = request.POST.get('quantity', '0').strip()
+        min_quantity_raw = request.POST.get('min_quantity', '0').strip()
 
         if not name:
             messages.error(request, 'Укажите наименование расходника.')
@@ -729,15 +730,22 @@ def consumable_create(request):
         try:
             price = Decimal(price_raw)
             quantity = int(quantity_raw)
-            if price < 0 or quantity < 0:
+            min_quantity = int(min_quantity_raw)
+            if price < 0 or quantity < 0 or min_quantity < 0:
                 raise ValueError
         except (InvalidOperation, ValueError):
             messages.error(request, 'Некорректно указаны цена или количество.')
             return redirect('core:consumable_list')
 
-        Consumables.objects.create(name=name, price=price, quantity=quantity)
-        messages.success(request, f'Расходник «{name}» добавлен на склад ({quantity} шт. по {price} ₽).')
+        Consumables.objects.create(
+            name=name,
+            price=price,
+            quantity=quantity,
+            min_quantity=min_quantity,
+        )
+        messages.success(request, f'Расходник «{name}» оприходован на склад ({quantity} шт. по {price} ₽).')
     return redirect('core:consumable_list')
+
 
 
 @login_required

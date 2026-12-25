@@ -4,7 +4,7 @@
 <h2>Список инструментов</h2>
 
 {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
-<a href="{% url 'core:instrument_create' %}" class="btn btn-success mb-3">+ Добавить</a>
+<a href="{% url 'core:instrument_create' %}" class="btn btn-success mb-3">Оприходовать на склад</a>
 {% endif %}
 
 <!-- Панель живого поиска и фильтрации по статусу -->
