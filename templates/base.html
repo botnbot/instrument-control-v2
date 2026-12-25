@@ -26,57 +26,83 @@
         }
         .navbar-nav .nav-link {
             white-space: nowrap;
-            padding-left: 0.45rem;
-            padding-right: 0.45rem;
+            padding-left: 0.6rem;
+            padding-right: 0.6rem;
             font-size: 0.95rem;
+        }
+        .brand-row-link {
+            color: #ffffff;
+            text-decoration: none;
+            font-size: 1.15rem;
+            font-weight: 500;
+            line-height: 1.2;
+            white-space: nowrap;
+            min-width: 215px;
+        }
+        .brand-row-link:hover {
+            color: #e9ecef;
+        }
+        .nav-action-btn {
+            padding: 0.15rem 0.65rem;
+            font-size: 0.85rem;
+            font-weight: 600;
         }
     </style>
 </head>
 <body>
 <!-- Навигационная панель -->
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark py-2">
     <div class="container-fluid px-4">
-        <a class="navbar-brand d-flex align-items-center" href="{% url 'core:instrument_list' %}">
-            <img src="{% static 'images/logo.png' %}" alt="Логотип" height="30" class="me-2">
-            🛠️ Учёт инструментов
+        <!-- Логотип -->
+        <a class="navbar-brand me-3" href="{% url 'core:instrument_list' %}">
+            <img src="{% static 'images/logo.png' %}" alt="Логотип" height="44">
         </a>
+
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"
                 aria-controls="navbarNav" aria-expanded="false" aria-label="Переключить навигацию">
             <span class="navbar-toggler-icon"></span>
         </button>
 
         <div class="collapse navbar-collapse" id="navbarNav">
-            <!-- Левая часть меню: текстовые ссылки разделов + акцентные кнопки Выдача/Сдача -->
-            <ul class="navbar-nav me-auto mb-2 mb-lg-0 align-items-lg-center">
-                <li class="nav-item">
-                    <a class="nav-link" href="{% url 'core:instrument_list' %}">Инструменты</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" href="{% url 'core:repairer_list' %}">Ремонтники</a>
-                </li>
+            <!-- Двухстрочный блок: Учёт инструментов / Учёт расходников + кнопки Выдать / Сдача -->
+            <div class="d-flex flex-column gap-2 my-2 my-lg-0">
+                <!-- Строка 1: Учёт инструментов -->
+                <div class="d-flex align-items-center gap-2">
+                    <a class="brand-row-link" href="{% url 'core:instrument_list' %}">
+                        🛠️ Учёт инструментов
+                    </a>
+                    {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
+                        <a class="btn btn-success nav-action-btn" href="{% url 'core:issue_instrument' %}">Выдать</a>
+                        <a class="btn btn-primary nav-action-btn" href="{% url 'core:return_instrument' %}">Сдача</a>
+                    {% endif %}
+                </div>
+
+                <!-- Строка 2: Учёт расходников -->
+                {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
+                <div class="d-flex align-items-center gap-2">
+                    <a class="brand-row-link" href="{% url 'core:consumable_list' %}">
+                        🛠️ Учёт расходников
+                    </a>
+                    <a class="btn btn-success nav-action-btn" href="{% url 'core:consumable_issue' %}">Выдать</a>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Центральные ссылки разделов -->
+            <ul class="navbar-nav mx-lg-auto mb-2 mb-lg-0 align-items-lg-center">
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'core:repair_list' %}">Ремонты</a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'core:relocation_list' %}">Перемещения</a>
                 </li>
-
-                {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
-                <li class="nav-item ms-lg-3 my-1 my-lg-0">
-                    <a class="btn btn-success btn-sm fw-semibold px-3 shadow-sm" href="{% url 'core:issue_instrument' %}">Выдача</a>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'core:repairer_list' %}">Ремонтники</a>
                 </li>
-                <li class="nav-item ms-lg-2 my-1 my-lg-0">
-                    <a class="btn btn-primary btn-sm fw-semibold px-3 shadow-sm" href="{% url 'core:return_instrument' %}">Сдача</a>
-                </li>
-                <li class="nav-item ms-lg-2 my-1 my-lg-0">
-                    <a class="nav-link" href="{% url 'core:consumable_list' %}">Расходники</a>
-
-                </li>
-                {% endif %}
             </ul>
 
             <!-- Правая часть меню: служебные ссылки + профиль -->
-            <ul class="navbar-nav ms-auto align-items-lg-center">
+            <ul class="navbar-nav ms-lg-auto align-items-lg-center">
                 {% if user.is_superuser %}
                 <li class="nav-item">
                     <a class="nav-link text-warning" href="{% url 'core:backup_view' %}">Бэкап</a>
@@ -90,7 +116,7 @@
                 {% endif %}
 
                 {% if user.is_authenticated %}
-                <li class="nav-item d-flex align-items-center">
+                <li class="nav-item d-flex align-items-center mt-2 mt-lg-0">
                     <span class="navbar-text text-light me-3 small lh-1 text-end">
                         <span class="text-secondary d-block" style="font-size: 0.72rem;">Вы вошли как:</span>
                         <strong>{{ user.first_name|default:user.username }} {{ user.last_name }}</strong>
