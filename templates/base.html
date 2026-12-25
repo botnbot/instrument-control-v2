@@ -79,7 +79,7 @@
                     </a>
                     {% if user.is_superuser or 'Администрация' in user.groups.all|join:', ' or 'Кладовщики' in user.groups.all|join:', ' %}
                         <a class="btn btn-success nav-action-btn" href="{% url 'core:issue_instrument' %}">Выдать</a>
-                        <a class="btn btn-primary nav-action-btn" href="{% url 'core:return_instrument' %}">Сдача</a>
+                        <a class="btn btn-primary nav-action-btn" href="{% url 'core:return_instrument' %}">Принять</a>
                     {% endif %}
                 </div>
 

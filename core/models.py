@@ -1,8 +1,17 @@
+import calendar
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
 from config import settings
+
+
+def add_months(dt, months):
+    month = dt.month - 1 + months
+    year = dt.year + month // 12
+    month = month % 12 + 1
+    day = min(dt.day, calendar.monthrange(year, month)[1])
+    return dt.replace(year=year, month=month, day=day)
 
 
 class Category(models.Model):
@@ -15,8 +24,6 @@ class Category(models.Model):
 
     def __str__(self):
         return self.name
-
-
 
 
 class Instrument(models.Model):
@@ -71,11 +78,9 @@ class Instrument(models.Model):
             except Instrument.DoesNotExist:
                 pass
         else:
-            # Если это создание нового инструмента
             if self.is_new and not self.entry_date:
                 self.entry_date = timezone.now().date()
         super().save(*args, **kwargs)
-
 
     def __str__(self):
         return f"{self.name} ({self.inventory_N})"
@@ -93,7 +98,6 @@ class Instrument(models.Model):
     @property
     def total_repair_duration(self):
         """Суммарная продолжительность всех ремонтов (в днях)"""
-        # Берем все ремонты этого инструмента, у которых заполнена дата возврата
         repairs = self.repairs.filter(date_of_receipt_from_repair__isnull=False)
         return sum(r.duration for r in repairs if r.duration is not None)
 
@@ -170,10 +174,10 @@ class Relocation(models.Model):
         """Проверяет, возвращен ли инструмент на склад"""
         return self.return_at is not None
 
+
 class WriteOff(models.Model):
     instrument = models.ForeignKey(Instrument, on_delete=models.CASCADE, related_name='write_offs',
                                    verbose_name="Инструмент")
-
     reason = models.CharField(max_length=250, verbose_name='Причина списания')
     date = models.DateField(auto_now_add=True, verbose_name='Дата списания')
     user = models.ForeignKey('user.User', on_delete=models.SET_NULL, null=True, verbose_name="Кто списал")
@@ -200,7 +204,13 @@ class Consumables(models.Model):
     )
     min_quantity = models.PositiveIntegerField(
         default=0,
-        verbose_name="минимальное количество на складе",
+        verbose_name="Минимальный остаток",
+    )
+    service_life_months = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="Срок службы (мес.)",
+        help_text="Оставьте пустым, если расходник списывается сразу при выдаче",
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата добавления")
 
@@ -228,6 +238,15 @@ class ConsumableIssue(models.Model):
     )
     quantity = models.PositiveIntegerField(default=1, verbose_name="Количество")
     issued_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата выдачи")
+    write_off_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Дата списания",
+    )
+    is_written_off = models.BooleanField(
+        default=False,
+        verbose_name="Списан",
+    )
     issued_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -242,9 +261,27 @@ class ConsumableIssue(models.Model):
         verbose_name_plural = "Выданные расходники"
         ordering = ['-issued_at']
 
-    @property
-    def total_price(self):
-        return self.consumable.price * self.quantity
+    def save(self, *args, **kwargs):
+        is_new = self.pk is None
+        super().save(*args, **kwargs)
+        if is_new:
+            months = self.consumable.service_life_months
+        if months and months > 0:
+            self.write_off_at = add_months(self.issued_at, months)
+            self.is_written_off = False
+        else:
+            self.write_off_at = self.issued_at
+            self.is_written_off = True
+        ConsumableIssue.objects.filter(pk=self.pk).update(
+            write_off_at=self.write_off_at,
+            is_written_off=self.is_written_off,
+        )
 
-    def __str__(self):
-        return f"{self.consumable.name} ({self.quantity} шт.) -> {self.user}"
+        @property
+        def total_price(self):
+            return self.consumable.price * self.quantity
+
+        def __str__(self):
+            status = "списан" if self.is_written_off else f"до {self.write_off_at:%d.%m.%Y}"
+            return f"{self.consumable.name} ({self.quantity} шт., {status}) -> {self.user}"
+
