@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}Расходники и малоценка{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h2 class="mb-0">Расходники и малоценка</h2>
+    <div class="d-flex gap-2">
+        <a href="{% url 'core:consumable_issue' %}" class="btn btn-success">Выдать расходник по карте</a>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createConsumableModal">
+            + Новый расходник
+        </button>
+    </div>
+</div>
+
+<!-- Поиск по наименованию -->
+<form method="get" class="mb-3 row g-2">
+    <div class="col-md-5">
+        <div class="input-group">
+            <input type="text" name="q" class="form-control" value="{{ search_query }}"
+                   placeholder="Поиск расходника по наименованию...">
+            <button type="submit" class="btn btn-outline-secondary">Найти</button>
+            {% if search_query %}
+                <a href="{% url 'core:consumable_list' %}" class="btn btn-outline-danger">✕</a>
+            {% endif %}
+        </div>
+    </div>
+</form>
+
+<!-- Таблица остатков на складе -->
+<div class="table-responsive mb-5">
+    <table class="table table-striped align-middle">
+        <thead class="table-dark">
+            <tr>
+                <th>Наименование</th>
+                <th>Стоимость (ед.)</th>
+                <th>Остаток на складе</th>
+                <th>Действия</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in consumables %}
+            <tr>
+                <td><strong>{{ item.name }}</strong></td>
+                <td>{{ item.price }} ₽</td>
+                <td>
+                    {% if item.quantity > 0 %}
+                        <span class="badge bg-success fs-6">{{ item.quantity }} шт.</span>
+                    {% else %}
+                        <span class="badge bg-danger fs-6">0 шт.</span>
+                    {% endif %}
+                </td>
+                <td class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary"
+                            data-bs-toggle="modal" data-bs-target="#restockModal"
+                            data-id="{{ item.pk }}" data-name="{{ item.name }}">
+                        + Приход
+                    </button>
+                    {% if item.quantity > 0 %}
+                    <a href="{% url 'core:consumable_issue' %}?consumable={{ item.pk }}"
+                       class="btn btn-sm btn-success">
+                        Выдать
+                    </a>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="4" class="text-center text-muted">Расходники не найдены.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- История последних выдач -->
+<h4>Последние выдачи и списания</h4>
+<div class="table-responsive">
+    <table class="table table-sm table-bordered align-middle">
+        <thead class="table-light">
+            <tr>
+                <th>Дата и время</th>
+                <th>Наименование</th>
+                <th>Кол-во</th>
+                <th>Сумма</th>
+                <th>Сотрудник</th>
+                <th>Выдал</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for issue in recent_issues %}
+            <tr>
+                <td>{{ issue.issued_at|date:"d.m.Y H:i" }}</td>
+                <td>{{ issue.consumable.name }}</td>
+                <td>{{ issue.quantity }} шт.</td>
+                <td>{{ issue.total_price }} ₽</td>
+                <td>{{ issue.user.last_name }} {{ issue.user.first_name }}</td>
+                <td>{{ issue.issued_by.last_name|default:issue.issued_by.username }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="6" class="text-center text-muted">Выдач пока не было.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- Модальное окно: Новый расходник -->
+<div class="modal fade" id="createConsumableModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="post" action="{% url 'core:consumable_create' %}">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h5 class="modal-title">Добавить новый расходник</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Наименование</label>
+                        <input type="text" name="name" class="form-control" required placeholder="Например: Перчатки ХБ">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Стоимость за 1 шт. (₽) — фиксируется</label>
+                        <input type="number" step="0.01" min="0" name="price" class="form-control" required value="0">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Начальное количество на складе</label>
+                        <input type="number" min="0" name="quantity" class="form-control" required value="1">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                    <button type="submit" class="btn btn-primary">Сохранить</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Модальное окно: Приход на склад -->
+<div class="modal fade" id="restockModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="post" id="restockForm" action="">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h5 class="modal-title">Пополнение склада</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p id="restockItemName"></p>
+                    <div class="mb-3">
+                        <label class="form-label">Добавить количество (шт.)</label>
+                        <input type="number" min="1" name="add_quantity" class="form-control" required value="1">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                    <button type="submit" class="btn btn-success">Оприходовать</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const restockModal = document.getElementById('restockModal');
+    if (restockModal) {
+        restockModal.addEventListener('show.bs.modal', function(event) {
+            const btn = event.relatedTarget;
+            document.getElementById('restockForm').action = '/consumables/' + btn.dataset.id + '/restock/';
+            document.getElementById('restockItemName').innerHTML = 'Пополнение позиции: <strong>' + btn.dataset.name + '</strong>';
+        });
+    }
+});
+</script>
+{% endblock %}

@@ -14,13 +14,13 @@ from django.db import transaction
 from django.db.models import Count, DurationField, ExpressionWrapper, F, Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
 from .forms import InstrumentForm, RelocationForm, RepairForm, RepairerForm
-from .models import Category, Instrument, Relocation, Repair, Repairer, WriteOff
+from .models import Category, ConsumableIssue, Consumables, Instrument, Relocation, Repair, Repairer, WriteOff
 from .services.timecontrol import sync_users_from_timecontrol
 
 User = get_user_model()
@@ -89,33 +89,19 @@ class InstrumentListView(ListView):
             .select_related('category', 'assigned_to')
             .prefetch_related('repairs')
         )
-
-        # Фильтрация по статусу
-        status = self.request.GET.get('status', '').strip()
-        if status == 'ALL':
-            pass
-        elif status:
-            queryset = queryset.filter(status=status)
-        else:
-            # По умолчанию скрываем списанные
+        if self.request.GET.get('show_written_off') != '1':
             queryset = queryset.exclude(status=Instrument.STATUS_WRITTEN_OFF)
-
-        # Поиск по инвентарному номеру или наименованию
-        query = self.request.GET.get('q', '').strip()
-        if query:
-            queryset = queryset.filter(
-                Q(inventory_N__icontains=query) |
-                Q(name__icontains=query)
-            )
-
+        category_id = self.request.GET.get('category')
+        if category_id:
+            queryset = queryset.filter(category_id=category_id)
         return queryset
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['status_choices'] = Instrument.STATUS_CHOICES
-        context['current_status'] = self.request.GET.get('status', '')
-        context['search_query'] = self.request.GET.get('q', '')
+        context['categories'] = Category.objects.all()
+        context['show_written_off'] = self.request.GET.get('show_written_off') == '1'
         return context
+
 
 class InstrumentDetailView(DetailView):
     model = Instrument
@@ -310,13 +296,12 @@ def issue_instrument(request):
         assigned_to__isnull=True
     ).select_related('category')
 
-    return render(request, 'core/instruments/issue_instrument.html',
-    {
+    return render(request, 'core/issue_instrument.html', {
         'user_to_assign': user_to_assign,
         'rfid_error': rfid_error,
-        'available_instruments': available_instruments,'debug': settings.DEBUG,
-        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
-            })
+        'available_instruments': available_instruments,
+    })
+
 
 # === Сдача инструмента ===
 
@@ -364,12 +349,10 @@ def return_instrument(request):
             assigned_to=user_to_return
         ).select_related('category')
 
-    return render(request, 'core/instruments/return_instrument.html', {
+    return render(request, 'core/return_instrument.html', {
         'user_to_return': user_to_return,
         'rfid_error': rfid_error,
         'user_instruments': user_instruments,
-        'debug': settings.DEBUG,
-        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
     })
 
 
@@ -706,3 +689,146 @@ def duplicate_cards_view(request):
         })
 
     return render(request, 'core/duplicate_cards.html', {'results': results})
+
+
+@login_required
+def consumable_list(request):
+    if not is_storekeeper_or_admin(request.user):
+        messages.error(request, 'У вас нет прав для просмотра раздела расходников.')
+        return redirect('core:instrument_list')
+
+    query = request.GET.get('q', '').strip()
+    consumables = Consumables.objects.all()
+    if query:
+        consumables = consumables.filter(name__icontains=query)
+
+    recent_issues = ConsumableIssue.objects.select_related('consumable', 'user', 'issued_by')[:20]
+
+    return render(request, 'core/consumables/consumable_list.html', {
+        'consumables': consumables,
+        'recent_issues': recent_issues,
+        'search_query': query,
+    })
+
+
+@login_required
+def consumable_create(request):
+    if not is_storekeeper_or_admin(request.user):
+        messages.error(request, 'У вас нет прав для добавления расходников.')
+        return redirect('core:instrument_list')
+
+    if request.method == 'POST':
+        name = request.POST.get('name', '').strip()
+        price_raw = request.POST.get('price', '0').replace(',', '.').strip()
+        quantity_raw = request.POST.get('quantity', '0').strip()
+
+        if not name:
+            messages.error(request, 'Укажите наименование расходника.')
+            return redirect('core:consumable_list')
+
+        try:
+            price = Decimal(price_raw)
+            quantity = int(quantity_raw)
+            if price < 0 or quantity < 0:
+                raise ValueError
+        except (InvalidOperation, ValueError):
+            messages.error(request, 'Некорректно указаны цена или количество.')
+            return redirect('core:consumable_list')
+
+        Consumables.objects.create(name=name, price=price, quantity=quantity)
+        messages.success(request, f'Расходник «{name}» добавлен на склад ({quantity} шт. по {price} ₽).')
+    return redirect('core:consumable_list')
+
+
+@login_required
+def consumable_restock(request, pk):
+    if not is_storekeeper_or_admin(request.user):
+        messages.error(request, 'У вас нет прав для оприходования расходников.')
+        return redirect('core:instrument_list')
+
+    consumable = get_object_or_404(Consumables, pk=pk)
+    if request.method == 'POST':
+        try:
+            add_qty = int(request.POST.get('add_quantity', '0'))
+            if add_qty <= 0:
+                raise ValueError
+        except ValueError:
+            messages.error(request, 'Укажите корректное положительное количество для прихода.')
+            return redirect('core:consumable_list')
+
+        Consumables.objects.filter(pk=consumable.pk).update(quantity=F('quantity') + add_qty)
+        messages.success(request, f'Остаток «{consumable.name}» увеличен на {add_qty} шт.')
+    return redirect('core:consumable_list')
+
+
+@login_required
+def consumable_issue(request):
+    if not is_storekeeper_or_admin(request.user):
+        messages.error(request, 'У вас нет прав для выдачи расходников.')
+        return redirect('core:instrument_list')
+
+    available_consumables = Consumables.objects.filter(quantity__gt=0).order_by('name')
+    preselected_id = request.GET.get('consumable', '')
+
+    if request.method == 'POST':
+        consumable_id = request.POST.get('consumable_id')
+        rfid = request.POST.get('rfid_card', '').strip()
+        try:
+            qty = int(request.POST.get('quantity', '1'))
+            if qty <= 0:
+                raise ValueError
+        except ValueError:
+            messages.error(request, 'Некорректное количество.')
+            return redirect('core:consumable_issue')
+
+        if not consumable_id or not rfid:
+            messages.error(request, 'Выберите расходник, укажите количество и приложите карту сотрудника.')
+            return redirect('core:consumable_issue')
+
+        stripped_rfid = rfid.lstrip('0')
+        padded_rfid = rfid.zfill(getattr(settings, 'RFID_CARD_LENGTH', 10))
+        employee = User.objects.filter(
+            Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid),
+            is_active=True,
+        ).first()
+
+        if not employee:
+            messages.error(request, f'Сотрудник с картой {rfid} не найден или неактивен.')
+            return redirect(f"{reverse('core:consumable_issue')}?consumable={consumable_id}")
+
+        with transaction.atomic():
+            consumable = Consumables.objects.select_for_update().filter(pk=consumable_id).first()
+            if not consumable:
+                messages.error(request, 'Выбранный расходник не найден.')
+                return redirect('core:consumable_issue')
+
+            if consumable.quantity < qty:
+                messages.error(
+                    request,
+                    f'Недостаточно на складе: «{consumable.name}» осталось {consumable.quantity} шт. (запрошено {qty} шт.).'
+                )
+                return redirect(f"{reverse('core:consumable_issue')}?consumable={consumable.pk}")
+
+            consumable.quantity -= qty
+            consumable.save(update_fields=['quantity'])
+
+            ConsumableIssue.objects.create(
+                consumable=consumable,
+                user=employee,
+                quantity=qty,
+                issued_by=request.user,
+            )
+
+        emp_name = f"{employee.last_name} {employee.first_name}".strip() or employee.username
+        messages.success(
+            request,
+            f'Выдано и списано: «{consumable.name}» ({qty} шт. на сумму {consumable.price * qty} ₽) → {emp_name}.'
+        )
+        return redirect('core:consumable_issue')
+
+    return render(request, 'core/consumables/consumable_issue.html', {
+        'available_consumables': available_consumables,
+        'preselected_id': preselected_id,
+        'debug': settings.DEBUG,
+        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
+    })

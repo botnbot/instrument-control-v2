@@ -67,4 +67,17 @@ class User(AbstractUser):
     def __str__(self):
         return f'{self.first_name} {self.last_name}'
 
+
+    @property
+    def consumables(self):
+        from django.db.models import Sum
+        items = (
+            self.issued_consumables
+            .values('consumable__name')
+            .annotate(total_qty=Sum('quantity'))
+            .order_by('consumable__name')
+        )
+        return {item['consumable__name']: item['total_qty'] for item in items}
+
+
 objects = UserManager()

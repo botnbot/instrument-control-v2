@@ -2,6 +2,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from config import settings
+
 
 class Category(models.Model):
     name = models.CharField(max_length=100, unique=True, verbose_name='Название категории')
@@ -182,3 +184,63 @@ class WriteOff(models.Model):
 
     def __str__(self):
         return f"Списание {self.instrument.name} {self.date}"
+
+
+class Consumables(models.Model):
+    name = models.CharField(max_length=255, verbose_name="Наименование")
+    price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        verbose_name="Стоимость",
+    )
+    quantity = models.PositiveIntegerField(
+        default=0,
+        verbose_name="Количество на складе",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата добавления")
+
+    class Meta:
+        verbose_name = "Расходник"
+        verbose_name_plural = "Расходники"
+        ordering = ['name']
+
+    def __str__(self):
+        return f"{self.name} (остаток: {self.quantity} шт., {self.price} ₽)"
+
+
+class ConsumableIssue(models.Model):
+    consumable = models.ForeignKey(
+        Consumables,
+        on_delete=models.PROTECT,
+        related_name='issues',
+        verbose_name="Расходник",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='issued_consumables',
+        verbose_name="Сотрудник",
+    )
+    quantity = models.PositiveIntegerField(default=1, verbose_name="Количество")
+    issued_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата выдачи")
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='processed_consumable_issues',
+        verbose_name="Кто выдал",
+    )
+
+    class Meta:
+        verbose_name = "Выданный расходник"
+        verbose_name_plural = "Выданные расходники"
+        ordering = ['-issued_at']
+
+    @property
+    def total_price(self):
+        return self.consumable.price * self.quantity
+
+    def __str__(self):
+        return f"{self.consumable.name} ({self.quantity} шт.) -> {self.user}"

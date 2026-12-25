@@ -2,7 +2,7 @@ from django.contrib import admin
 
 # Register your models here.
 from django.contrib import admin
-from .models import Category, Instrument, Repairer, Repair, Relocation
+from .models import Category, Instrument, Repairer, Repair, Relocation, Consumables, ConsumableIssue
 
 
 @admin.register(Category)
@@ -33,3 +33,16 @@ class RepairAdmin(admin.ModelAdmin):
 @admin.register(Relocation)
 class RelocationAdmin(admin.ModelAdmin):
     list_display = ('instrument', 'location', 'date')
+
+
+@admin.register(Consumables)
+class ConsumablesAdmin(admin.ModelAdmin):
+    list_display = ('name', 'price', 'quantity', 'created_at')
+    search_fields = ('name',)
+
+
+@admin.register(ConsumableIssue)
+class ConsumableIssueAdmin(admin.ModelAdmin):
+    list_display = ('consumable', 'user', 'quantity', 'issued_at', 'issued_by')
+    list_filter = ('issued_at', 'consumable')
+    search_fields = ('consumable__name', 'user__last_name', 'user__username')

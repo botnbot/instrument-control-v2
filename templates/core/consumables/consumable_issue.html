@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}Выдача расходников{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center mt-4">
+    <div class="col-md-7">
+        <div class="card shadow-sm">
+            <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Выдача расходников и малоценки</h5>
+                <a href="{% url 'core:consumable_list' %}" class="btn btn-sm btn-light">К складу</a>
+            </div>
+            <div class="card-body position-relative">
+                <form method="post" id="consumable-issue-form" autocomplete="off">
+                    {% csrf_token %}
+
+                    <!-- Шаг 1: Выбор расходника -->
+                    <div class="mb-3">
+                        <label for="consumable_id" class="form-label fw-bold">1. Выберите расходник</label>
+                        <select name="consumable_id" id="consumable_id" class="form-select" required>
+                            <option value="">-- Выберите позицию со склада --</option>
+                            {% for item in available_consumables %}
+                                <option value="{{ item.pk }}" data-max="{{ item.quantity }}"
+                                        {% if preselected_id == item.pk|stringformat:"s" %}selected{% endif %}>
+                                    {{ item.name }} (в наличии: {{ item.quantity }} шт., цена: {{ item.price }} ₽)
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <!-- Шаг 2: Количество -->
+                    <div class="mb-4">
+                        <label for="quantity" class="form-label fw-bold">2. Укажите количество (шт.)</label>
+                        <input type="number" name="quantity" id="quantity" class="form-control"
+                               min="1" value="1" required>
+                        <div class="form-text" id="max-hint"></div>
+                    </div>
+
+                    <!-- Шаг 3: Приглашение приложить карту -->
+                    <div id="rfid-prompt-box" class="alert alert-secondary text-center d-none">
+                        <h6 class="mb-2">3. Приложите карту сотрудника к считывателю</h6>
+
+                        <div id="rfid-input-container" {% if not debug %}style="position: absolute; opacity: 0; width: 1px; height: 1px; overflow: hidden;"{% endif %}>
+                            <input type="text" name="rfid_card" id="rfid-card-input" class="form-control mt-2"
+                                   placeholder="Номер карты (для отладки)..." required>
+                            {% if debug %}
+                                <button type="submit" class="btn btn-success mt-2 w-100">Выдать и списать</button>
+                            {% endif %}
+                        </div>
+
+                        {% if not debug %}
+                        <div id="waiting-badge" class="py-1">
+                            <span class="spinner-grow spinner-grow-sm text-success me-1" role="status"></span>
+                            Ожидание карты сотрудника...
+                        </div>
+                        {% endif %}
+
+                        <div id="loading-container" class="d-none mt-2">
+                            <p class="text-success fw-bold small mb-1">Оформление выдачи...</p>
+                            <div class="progress mx-auto" style="height: 20px; max-width: 350px;">
+                                <div id="progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+                                     role="progressbar" style="width: 0%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('consumable-issue-form');
+    const selectEl = document.getElementById('consumable_id');
+    const qtyInput = document.getElementById('quantity');
+    const maxHint = document.getElementById('max-hint');
+    const promptBox = document.getElementById('rfid-prompt-box');
+    const cardInput = document.getElementById('rfid-card-input');
+    const waitingBadge = document.getElementById('waiting-badge');
+    const loadingContainer = document.getElementById('loading-container');
+    const progressBar = document.getElementById('progress-bar');
+
+    const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
+    const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
+    let isSubmitting = false;
+
+    function updatePromptState() {
+        const selectedOption = selectEl.options[selectEl.selectedIndex];
+        const maxQty = selectedOption && selectedOption.dataset.max ? parseInt(selectedOption.dataset.max, 10) : 0;
+        const currentQty = parseInt(qtyInput.value, 10) || 0;
+
+        if (maxQty > 0) {
+            qtyInput.max = maxQty;
+            maxHint.textContent = `Доступно на складе: ${maxQty} шт.`;
+        } else {
+            qtyInput.removeAttribute('max');
+            maxHint.textContent = '';
+        }
+
+        const isReady = selectEl.value !== '' && currentQty >= 1 && currentQty <= maxQty;
+        promptBox.classList.toggle('d-none', !isReady);
+
+        if (isReady && !isDebug && !isSubmitting) {
+            cardInput.value = '';
+            cardInput.focus({ preventScroll: true });
+        }
+    }
+
+    selectEl.addEventListener('change', updatePromptState);
+    qtyInput.addEventListener('input', updatePromptState);
+    updatePromptState();
+
+    if (!isDebug) {
+        setInterval(() => {
+            if (!promptBox.classList.contains('d-none') && !isSubmitting &&
+                document.activeElement !== selectEl && document.activeElement !== qtyInput &&
+                document.activeElement !== cardInput) {
+                cardInput.focus({ preventScroll: true });
+            }
+        }, 300);
+
+        cardInput.addEventListener('input', function() {
+            const val = this.value.trim();
+            if (!isSubmitting && val.length >= cardLength) {
+                this.value = val;
+                submitWithAnimation();
+            }
+        });
+
+        cardInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (!isSubmitting && this.value.trim().length > 0) {
+                    submitWithAnimation();
+                }
+            }
+        });
+    }
+
+    function submitWithAnimation() {
+        if (isSubmitting) return;
+        isSubmitting = true;
+        if (waitingBadge) waitingBadge.classList.add('d-none');
+        if (loadingContainer) loadingContainer.classList.remove('d-none');
+
+        let width = 0;
+        const timer = setInterval(() => {
+            if (width >= 100) {
+                clearInterval(timer);
+                HTMLFormElement.prototype.submit.call(form);
+            } else {
+                width += 10;
+                if (progressBar) progressBar.style.width = width + '%';
+            }
+        }, 30);
+    }
+});
+</script>
+{% endblock %}
