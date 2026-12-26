@@ -266,22 +266,23 @@ class ConsumableIssue(models.Model):
         super().save(*args, **kwargs)
         if is_new:
             months = self.consumable.service_life_months
-        if months and months > 0:
-            self.write_off_at = add_months(self.issued_at, months)
-            self.is_written_off = False
-        else:
-            self.write_off_at = self.issued_at
-            self.is_written_off = True
-        ConsumableIssue.objects.filter(pk=self.pk).update(
-            write_off_at=self.write_off_at,
-            is_written_off=self.is_written_off,
-        )
+            if months and months > 0:
+                self.write_off_at = add_months(self.issued_at, months)
+                self.is_written_off = False
+            else:
+                self.write_off_at = self.issued_at
+                self.is_written_off = True
+            ConsumableIssue.objects.filter(pk=self.pk).update(
+                write_off_at=self.write_off_at,
+                is_written_off=self.is_written_off,
+            )
 
-        @property
-        def total_price(self):
-            return self.consumable.price * self.quantity
+    @property
+    def total_price(self):
+        return self.consumable.price * self.quantity
 
-        def __str__(self):
-            status = "списан" if self.is_written_off else f"до {self.write_off_at:%d.%m.%Y}"
-            return f"{self.consumable.name} ({self.quantity} шт., {status}) -> {self.user}"
+    def __str__(self):
+        status = "списан" if self.is_written_off else f"до {self.write_off_at:%d.%m.%Y}"
+        return f"{self.consumable.name} ({self.quantity} шт., {status}) -> {self.user}"
+
 

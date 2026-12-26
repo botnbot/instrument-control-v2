@@ -3,7 +3,7 @@
 
 {% block content %}
 <div class="mb-3">
-    <h2 class="mb-2">📦 Расходники и малоценка</h2>
+    <h2 class="mb-2">🧤 Расходники и малоценка</h2>
     <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createConsumableModal">
         Оприходовать
     </button>
@@ -32,6 +32,7 @@
                 <th>Стоимость (ед.)</th>
                 <th>Остаток на складе</th>
                 <th>Мин. остаток</th>
+                <th>Срок службы</th>
                 <th>Действия</th>
             </tr>
         </thead>
@@ -48,6 +49,13 @@
                     {% endif %}
                 </td>
                 <td>{{ item.min_quantity }} шт.</td>
+                <td>
+                    {% if item.service_life_months %}
+                        {{ item.service_life_months }} мес.
+                    {% else %}
+                        <span class="text-muted">Сразу при выдаче</span>
+                    {% endif %}
+                </td>
                 <td class="d-flex gap-2">
                     <button type="button" class="btn btn-sm btn-outline-primary"
                             data-bs-toggle="modal" data-bs-target="#restockModal"
@@ -64,7 +72,7 @@
             </tr>
             {% empty %}
             <tr>
-                <td colspan="5" class="text-center text-muted">Расходники не найдены.</td>
+                <td colspan="6" class="text-center text-muted">Расходники не найдены.</td>
             </tr>
             {% endfor %}
         </tbody>
@@ -83,6 +91,7 @@
                 <th>Сумма</th>
                 <th>Сотрудник</th>
                 <th>Выдал</th>
+                <th>Статус / Списание</th>
             </tr>
         </thead>
         <tbody>
@@ -94,10 +103,17 @@
                 <td>{{ issue.total_price }} ₽</td>
                 <td>{{ issue.user.last_name }} {{ issue.user.first_name }}</td>
                 <td>{{ issue.issued_by.last_name|default:issue.issued_by.username }}</td>
+                <td>
+                    {% if issue.is_written_off %}
+                        <span class="badge bg-secondary">Списан ({{ issue.write_off_at|date:"d.m.Y" }})</span>
+                    {% else %}
+                        <span class="badge bg-info text-dark">В эксплуатации до {{ issue.write_off_at|date:"d.m.Y" }}</span>
+                    {% endif %}
+                </td>
             </tr>
             {% empty %}
             <tr>
-                <td colspan="6" class="text-center text-muted">Выдач пока не было.</td>
+                <td colspan="7" class="text-center text-muted">Выдач пока не было.</td>
             </tr>
             {% endfor %}
         </tbody>
@@ -130,6 +146,11 @@
                     <div class="mb-3">
                         <label class="form-label">Минимальный остаток (для подсветки красным)</label>
                         <input type="number" min="0" name="min_quantity" class="form-control" required value="0">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Срок службы (в месяцах) — необязательно</label>
+                        <input type="number" min="1" name="service_life_months" class="form-control"
+                               placeholder="Оставьте пустым для списания сразу при выдаче">
                     </div>
                 </div>
                 <div class="modal-footer">

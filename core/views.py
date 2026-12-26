@@ -697,6 +697,12 @@ def consumable_list(request):
         messages.error(request, 'У вас нет прав для просмотра раздела расходников.')
         return redirect('core:instrument_list')
 
+    # Автоматически списываем расходники, у которых истёк срок службы
+    ConsumableIssue.objects.filter(
+        is_written_off=False,
+        write_off_at__lte=timezone.now(),
+    ).update(is_written_off=True)
+
     query = request.GET.get('q', '').strip()
     consumables = Consumables.objects.all()
     if query:
@@ -722,6 +728,7 @@ def consumable_create(request):
         price_raw = request.POST.get('price', '0').replace(',', '.').strip()
         quantity_raw = request.POST.get('quantity', '0').strip()
         min_quantity_raw = request.POST.get('min_quantity', '0').strip()
+        service_life_raw = request.POST.get('service_life_months', '').strip()
 
         if not name:
             messages.error(request, 'Укажите наименование расходника.')
@@ -737,15 +744,26 @@ def consumable_create(request):
             messages.error(request, 'Некорректно указаны цена или количество.')
             return redirect('core:consumable_list')
 
+        service_life_months = None
+        if service_life_raw:
+            try:
+                val = int(service_life_raw)
+                if val < 0:
+                    raise ValueError
+                service_life_months = val if val > 0 else None
+            except ValueError:
+                messages.error(request, 'Некорректно указан срок службы (в месяцах).')
+                return redirect('core:consumable_list')
+
         Consumables.objects.create(
             name=name,
             price=price,
             quantity=quantity,
             min_quantity=min_quantity,
+            service_life_months=service_life_months,
         )
         messages.success(request, f'Расходник «{name}» оприходован на склад ({quantity} шт. по {price} ₽).')
     return redirect('core:consumable_list')
-
 
 
 @login_required
