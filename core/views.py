@@ -850,7 +850,7 @@ def consumable_issue(request):
             consumable.quantity -= qty
             consumable.save(update_fields=['quantity'])
 
-            ConsumableIssue.objects.create(
+            issue = ConsumableIssue.objects.create(
                 consumable=consumable,
                 user=employee,
                 quantity=qty,
@@ -858,10 +858,15 @@ def consumable_issue(request):
             )
 
         emp_name = f"{employee.last_name} {employee.first_name}".strip() or employee.username
-        messages.success(
-            request,
-            f'Выдано и списано: «{consumable.name}» ({qty} шт. на сумму {consumable.price * qty} ₽) → {emp_name}.'
-        )
+        if issue.is_written_off:
+            msg = f'Выдано и списано: «{consumable.name}» ({qty} шт. на сумму {consumable.price * qty} ₽) → {emp_name}.'
+        else:
+            write_off_str = issue.write_off_at.strftime('%d.%m.%Y') if issue.write_off_at else ''
+            msg = (
+                f'Выдано в эксплуатацию до {write_off_str}: «{consumable.name}» '
+                f'({qty} шт. на сумму {consumable.price * qty} ₽) → {emp_name}.'
+            )
+        messages.success(request, msg)
         return redirect('core:consumable_issue')
 
     return render(request, 'core/consumables/consumable_issue.html', {
@@ -870,3 +875,4 @@ def consumable_issue(request):
         'debug': settings.DEBUG,
         'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
     })
+
