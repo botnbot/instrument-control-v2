@@ -67,12 +67,13 @@ class User(AbstractUser):
     def __str__(self):
         return f'{self.first_name} {self.last_name}'
 
-
     @property
     def consumables(self):
         from django.db.models import Sum
+        from django.utils import timezone
         items = (
             self.issued_consumables
+            .filter(is_written_off=False, write_off_at__gt=timezone.now())
             .values('consumable__name')
             .annotate(total_qty=Sum('quantity'))
             .order_by('consumable__name')
