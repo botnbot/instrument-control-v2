@@ -10,6 +10,7 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, DurationField, ExpressionWrapper, F, Q
 from django.http import FileResponse, Http404, JsonResponse
@@ -704,14 +705,25 @@ def consumable_list(request):
     ).update(is_written_off=True)
 
     query = request.GET.get('q', '').strip()
-    consumables = Consumables.objects.all()
+    consumables_qs = Consumables.objects.all().order_by('name')
     if query:
-        consumables = consumables.filter(name__icontains=query)
+        consumables_qs = consumables_qs.filter(name__icontains=query)
 
-    recent_issues = ConsumableIssue.objects.select_related('consumable', 'user', 'issued_by')[:20]
+    # Пагинация списка расходников (15 позиций на страницу)
+    paginator = Paginator(consumables_qs, 15)
+    page_number = request.GET.get('page')
+    page_obj = paginator.get_page(page_number)
+
+    # Последние 5 операций выдачи и списания
+    recent_issues = (
+        ConsumableIssue.objects
+        .select_related('consumable', 'user', 'issued_by')
+        .order_by('-issued_at')[:5]
+    )
 
     return render(request, 'core/consumables/consumable_list.html', {
-        'consumables': consumables,
+        'consumables': page_obj,
+        'page_obj': page_obj,
         'recent_issues': recent_issues,
         'search_query': query,
     })

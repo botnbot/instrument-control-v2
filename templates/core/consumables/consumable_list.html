@@ -13,8 +13,8 @@
 <form method="get" class="mb-3 row g-2">
     <div class="col-md-5">
         <div class="input-group">
-            <input type="text" name="q" class="form-control" value="{{ search_query }}"
-                   placeholder="Поиск расходника по наименованию...">
+            <input type="text" name="q" id="consumableSearchInput" class="form-control" value="{{ search_query }}"
+                   placeholder="Поиск расходника по наименованию..." autocomplete="off">
             <button type="submit" class="btn btn-outline-secondary">Найти</button>
             {% if search_query %}
                 <a href="{% url 'core:consumable_list' %}" class="btn btn-outline-danger">✕</a>
@@ -24,8 +24,8 @@
 </form>
 
 <!-- Таблица остатков на складе -->
-<div class="table-responsive mb-5">
-    <table class="table table-striped align-middle">
+<div class="table-responsive mb-3">
+    <table id="consumablesTable" class="table table-striped align-middle">
         <thead class="table-dark">
             <tr>
                 <th>Наименование</th>
@@ -38,7 +38,7 @@
         </thead>
         <tbody>
             {% for item in consumables %}
-            <tr>
+            <tr class="consumable-row">
                 <td><strong>{{ item.name }}</strong></td>
                 <td>{{ item.price }} ₽</td>
                 <td>
@@ -75,12 +75,66 @@
                 <td colspan="6" class="text-center text-muted">Расходники не найдены.</td>
             </tr>
             {% endfor %}
+            <tr id="noLiveSearchResults" style="display: none;">
+                <td colspan="6" class="text-center text-muted">По вашему запросу ничего не найдено на текущей странице. Нажмите «Найти» для поиска по всему складу.</td>
+            </tr>
         </tbody>
     </table>
 </div>
 
-<!-- История последних выдач -->
-<h4>Последние выдачи и списания</h4>
+<!-- Пагинация списка расходников -->
+{% if page_obj.has_other_pages %}
+<nav aria-label="Навигация по страницам расходников" class="mb-5">
+    <ul class="pagination justify-content-center">
+        {% if page_obj.has_previous %}
+            <li class="page-item">
+                <a class="page-link" href="?page=1{% if search_query %}&q={{ search_query }}{% endif %}" aria-label="Первая">
+                    &laquo;&laquo;
+                </a>
+            </li>
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}" aria-label="Предыдущая">
+                    &laquo;
+                </a>
+            </li>
+        {% else %}
+            <li class="page-item disabled"><span class="page-link">&laquo;&laquo;</span></li>
+            <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
+        {% endif %}
+
+        {% for num in page_obj.paginator.page_range %}
+            {% if page_obj.number == num %}
+                <li class="page-item active"><span class="page-link">{{ num }}</span></li>
+            {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ num }}{% if search_query %}&q={{ search_query }}{% endif %}">{{ num }}</a>
+                </li>
+            {% endif %}
+        {% endfor %}
+
+        {% if page_obj.has_next %}
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}" aria-label="Следующая">
+                    &raquo;
+                </a>
+            </li>
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if search_query %}&q={{ search_query }}{% endif %}" aria-label="Последняя">
+                    &raquo;&raquo;
+                </a>
+            </li>
+        {% else %}
+            <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
+            <li class="page-item disabled"><span class="page-link">&raquo;&raquo;</span></li>
+        {% endif %}
+    </ul>
+</nav>
+{% else %}
+<div class="mb-5"></div>
+{% endif %}
+
+<!-- История последних выдач (5 записей) -->
+<h4>Последние 5 выдач и списаний</h4>
 <div class="table-responsive">
     <table class="table table-sm table-bordered align-middle">
         <thead class="table-light">
@@ -190,12 +244,41 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    // Модальное окно пополнения склада
     const restockModal = document.getElementById('restockModal');
     if (restockModal) {
         restockModal.addEventListener('show.bs.modal', function(event) {
             const btn = event.relatedTarget;
             document.getElementById('restockForm').action = '/consumables/' + btn.dataset.id + '/restock/';
             document.getElementById('restockItemName').innerHTML = 'Пополнение позиции: <strong>' + btn.dataset.name + '</strong>';
+        });
+    }
+
+    // Живой поиск по наименованию расходника на текущей странице
+    const searchInput = document.getElementById('consumableSearchInput');
+    const rows = document.querySelectorAll('#consumablesTable tbody tr.consumable-row');
+    const noResultsRow = document.getElementById('noLiveSearchResults');
+
+    if (searchInput && rows.length > 0) {
+        searchInput.addEventListener('input', function() {
+            const query = this.value.trim().toLowerCase();
+            let visibleCount = 0;
+
+            rows.forEach(function(row) {
+                const nameCell = row.querySelector('td:first-child');
+                const nameText = nameCell ? nameCell.textContent.trim().toLowerCase() : '';
+
+                if (nameText.includes(query)) {
+                    row.style.display = '';
+                    visibleCount++;
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+
+            if (noResultsRow) {
+                noResultsRow.style.display = (visibleCount === 0) ? '' : 'none';
+            }
         });
     }
 });
