@@ -282,7 +282,13 @@ class ConsumableIssue(models.Model):
         return self.consumable.price * self.quantity
 
     def __str__(self):
-        status = "списан" if self.is_written_off else f"до {self.write_off_at:%d.%m.%Y}"
-        return f"{self.consumable.name} ({self.quantity} шт., {status}) -> {self.user}"
+        if self.is_written_off:
+            status = "списан"
+        elif self.write_off_at:
+            status = f"до {self.write_off_at:%d.%m.%Y}"
+        else:
+            status = "в эксплуатации"
+        return f"{self.consumable.name} ({self.quantity} шт.) → {self.user} [{status}]"
+
 
 
