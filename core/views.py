@@ -270,10 +270,15 @@ def issue_instrument(request):
     if request.method == 'POST' and 'rfid_card' in request.POST:
         rfid = request.POST.get('rfid_card', '').strip()
         if rfid:
-            try:
-                user_to_assign = User.objects.get(rfid_card=rfid, is_active=True)
+            stripped_rfid = rfid.lstrip('0')
+            padded_rfid = rfid.zfill(getattr(settings, 'RFID_CARD_LENGTH', 10))
+            user_to_assign = User.objects.filter(
+                Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid),
+                is_active=True,
+            ).first()
+            if user_to_assign:
                 messages.success(request, f'Пользователь найден: {user_to_assign}')
-            except User.DoesNotExist:
+            else:
                 rfid_error = "Пользователь с такой картой не найден или неактивен."
 
     if request.method == 'POST' and 'instrument_id' in request.POST:
@@ -297,11 +302,14 @@ def issue_instrument(request):
         assigned_to__isnull=True
     ).select_related('category')
 
-    return render(request, 'core/issue_instrument.html', {
+    return render(request, 'core/instruments/issue_instrument.html', {
         'user_to_assign': user_to_assign,
         'rfid_error': rfid_error,
         'available_instruments': available_instruments,
+        'debug': settings.DEBUG,
+        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
     })
+
 
 
 # === Сдача инструмента ===
@@ -875,4 +883,81 @@ def consumable_issue(request):
         'debug': settings.DEBUG,
         'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
     })
+
+
+@login_required
+def employee_active_items_api(request):
+    if not is_storekeeper_or_admin(request.user):
+        return JsonResponse({'error': 'Нет прав доступа'}, status=403)
+
+    # Обновляем автосписание перед формированием списка
+    ConsumableIssue.objects.filter(
+        is_written_off=False,
+        write_off_at__lte=timezone.now(),
+    ).update(is_written_off=True)
+
+    rfid = request.GET.get('rfid', '').strip()
+    user_id = request.GET.get('user_id', '').strip()
+
+    employee = None
+    if user_id:
+        employee = User.objects.filter(pk=user_id, is_active=True).first()
+    elif rfid:
+        stripped_rfid = rfid.lstrip('0')
+        padded_rfid = rfid.zfill(getattr(settings, 'RFID_CARD_LENGTH', 10))
+        employee = User.objects.filter(
+            Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid),
+            is_active=True,
+        ).first()
+    else:
+        return JsonResponse({'error': 'Приложите карту сотрудника'}, status=400)
+
+    if not employee:
+        return JsonResponse({'error': f'Сотрудник с картой {rfid} не найден или неактивен.'}, status=404)
+
+    instruments_qs = (
+        Instrument.objects
+        .filter(assigned_to=employee, is_deleted=False)
+        .exclude(status=Instrument.STATUS_WRITTEN_OFF)
+        .select_related('category')
+        .order_by('name')
+    )
+
+    instruments_data = [
+        {
+            'inv_number': inst.inventory_N,
+            'name': inst.name,
+            'category': inst.category.name if inst.category else '—',
+            'status': inst.get_status_display(),
+        }
+        for inst in instruments_qs
+    ]
+
+    consumables_qs = (
+        ConsumableIssue.objects
+        .filter(user=employee, is_written_off=False)
+        .select_related('consumable')
+        .order_by('write_off_at')
+    )
+
+    consumables_data = [
+        {
+            'name': item.consumable.name,
+            'quantity': item.quantity,
+            'issued_at': item.issued_at.strftime('%d.%m.%Y'),
+            'write_off_at': item.write_off_at.strftime('%d.%m.%Y') if item.write_off_at else '—',
+        }
+        for item in consumables_qs
+    ]
+
+    emp_name = f"{employee.last_name} {employee.first_name}".strip() or employee.username
+    if employee.position:
+        emp_name += f" ({employee.position})"
+
+    return JsonResponse({
+        'employee': emp_name,
+        'instruments': instruments_data,
+        'consumables': consumables_data,
+    })
+
 

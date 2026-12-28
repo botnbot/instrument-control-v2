@@ -40,10 +40,12 @@ urlpatterns = [
     path('sync-timecontrol/', views.sync_timecontrol_view, name='sync_timecontrol'),
     path('duplicate-cards/', views.duplicate_cards_view, name='duplicate_cards'),
 
-    # Расходники / малоценка
+    # Расходники
     path('consumables/', views.consumable_list, name='consumable_list'),
     path('consumables/create/', views.consumable_create, name='consumable_create'),
     path('consumables/<int:pk>/restock/', views.consumable_restock, name='consumable_restock'),
     path('consumables/issue/', views.consumable_issue, name='consumable_issue'),
+    path('api/employee-active-items/', views.employee_active_items_api, name='employee_active_items_api'),
+
 
 ]

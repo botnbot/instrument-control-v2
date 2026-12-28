@@ -1,0 +1,205 @@
+<!-- Модальное окно: Что числится за сотрудником -->
+<div class="modal fade" id="checkEmployeeModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title">Что числится за сотрудником</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label for="check-rfid-input" class="form-label fw-bold">
+                        Приложите карту сотрудника к считывателю{% if debug %} или введите номер{% endif %}:
+                    </label>
+                    <div class="input-group">
+                        <input type="text" id="check-rfid-input" class="form-control"
+                               placeholder="Ожидание считывания карты..." autocomplete="off">
+                        <button type="button" id="check-rfid-btn" class="btn btn-primary">Проверить</button>
+                    </div>
+                </div>
+
+                <div id="check-error-alert" class="alert alert-danger d-none"></div>
+
+                <div id="check-results-box" class="d-none">
+                    <h6 class="fw-bold mb-3">Сотрудник: <span id="check-emp-name" class="text-primary"></span></h6>
+
+                    <h6 class="fw-bold">🛠️ Закреплённые инструменты</h6>
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Инв. номер</th>
+                                    <th>Наименование</th>
+                                    <th>Категория</th>
+                                    <th>Статус</th>
+                                </tr>
+                            </thead>
+                            <tbody id="check-instruments-body"></tbody>
+                        </table>
+                    </div>
+
+                    <h6 class="fw-bold">🧤 Не списанные расходники (в эксплуатации)</h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Наименование</th>
+                                    <th>Кол-во</th>
+                                    <th>Выдано</th>
+                                    <th>Плановое списание</th>
+                                </tr>
+                            </thead>
+                            <tbody id="check-consumables-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+window.isCheckModalOpen = false;
+
+document.addEventListener('DOMContentLoaded', function() {
+    const checkModal = document.getElementById('checkEmployeeModal');
+    const checkRfidInput = document.getElementById('check-rfid-input');
+    const checkRfidBtn = document.getElementById('check-rfid-btn');
+    const checkErrorAlert = document.getElementById('check-error-alert');
+    const checkResultsBox = document.getElementById('check-results-box');
+    const checkEmpName = document.getElementById('check-emp-name');
+    const checkInstBody = document.getElementById('check-instruments-body');
+    const checkConsBody = document.getElementById('check-consumables-body');
+
+    const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
+    const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
+    const preselectedUserId = "{{ user_to_assign.pk|default:'' }}";
+
+    if (!checkModal) return;
+
+    function renderEmployeeData(url) {
+        checkErrorAlert.classList.add('d-none');
+        fetch(url)
+            .then(res => res.json().then(data => ({ ok: res.ok, data })))
+            .then(({ ok, data }) => {
+                if (!ok) {
+                    checkResultsBox.classList.add('d-none');
+                    checkErrorAlert.textContent = data.error || 'Ошибка при получении данных';
+                    checkErrorAlert.classList.remove('d-none');
+                    checkRfidInput.value = '';
+                    checkRfidInput.focus();
+                    return;
+                }
+
+                checkEmpName.textContent = data.employee;
+
+                checkInstBody.innerHTML = '';
+                if (data.instruments.length === 0) {
+                    checkInstBody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Нет закреплённых инструментов</td></tr>';
+                } else {
+                    data.instruments.forEach(item => {
+                        checkInstBody.innerHTML += `
+                            <tr>
+                                <td>${item.inv_number}</td>
+                                <td><strong>${item.name}</strong></td>
+                                <td>${item.category}</td>
+                                <td>${item.status}</td>
+                            </tr>`;
+                    });
+                }
+
+                checkConsBody.innerHTML = '';
+                if (data.consumables.length === 0) {
+                    checkConsBody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Нет не списанных расходников</td></tr>';
+                } else {
+                    data.consumables.forEach(item => {
+                        checkConsBody.innerHTML += `
+                            <tr>
+                                <td><strong>${item.name}</strong></td>
+                                <td>${item.quantity} шт.</td>
+                                <td>${item.issued_at}</td>
+                                <td>до ${item.write_off_at}</td>
+                            </tr>`;
+                    });
+                }
+
+                checkResultsBox.classList.remove('d-none');
+                checkRfidInput.value = '';
+                checkRfidInput.focus();
+            })
+            .catch(() => {
+                checkErrorAlert.textContent = 'Ошибка соединения с сервером';
+                checkErrorAlert.classList.remove('d-none');
+            });
+    }
+
+    checkModal.addEventListener('shown.bs.modal', function() {
+        window.isCheckModalOpen = true;
+        checkRfidInput.value = '';
+        checkErrorAlert.classList.add('d-none');
+        checkResultsBox.classList.add('d-none');
+        checkRfidInput.focus();
+
+        // Если на странице выдачи инструмента сотрудник уже идентифицирован — сразу показываем его данные
+        if (preselectedUserId) {
+            renderEmployeeData("{% url 'core:employee_active_items_api' %}?user_id=" + encodeURIComponent(preselectedUserId));
+        }
+    });
+
+    checkModal.addEventListener('hidden.bs.modal', function() {
+        window.isCheckModalOpen = false;
+    });
+
+    function fetchByRfid() {
+        const rfid = checkRfidInput.value.trim();
+        if (!rfid) return;
+        renderEmployeeData("{% url 'core:employee_active_items_api' %}?rfid=" + encodeURIComponent(rfid));
+    }
+
+    checkRfidBtn.addEventListener('click', fetchByRfid);
+
+    checkRfidInput.addEventListener('input', function() {
+        if (!isDebug && this.value.trim().length >= cardLength) {
+            fetchByRfid();
+        }
+    });
+
+    checkRfidInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            fetchByRfid();
+        }
+    });
+});
+
+let scanTimer = null;
+
+    checkRfidBtn.addEventListener('click', fetchByRfid);
+
+    checkRfidInput.addEventListener('input', function() {
+        clearTimeout(scanTimer);
+        const val = this.value.trim();
+
+        // Если сканер ввёл полную длину карты (10 символов) — сразу делаем запрос (и в DEBUG, и в продакшене)
+        if (val.length >= cardLength) {
+            fetchByRfid();
+            return;
+        }
+
+        // Если номер карты короче 10 символов и сканер не шлёт Enter — ждём 300 мс после последней цифры
+        if (!isDebug && val.length >= 4) {
+            scanTimer = setTimeout(fetchByRfid, 300);
+        }
+    });
+
+    checkRfidInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            clearTimeout(scanTimer);
+            fetchByRfid();
+        }
+    });
+    </script>
