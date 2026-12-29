@@ -43,6 +43,6 @@ class ConsumablesAdmin(admin.ModelAdmin):
 
 @admin.register(ConsumableIssue)
 class ConsumableIssueAdmin(admin.ModelAdmin):
-    list_display = ('consumable', 'user', 'quantity', 'issued_at', 'issued_by')
-    list_filter = ('issued_at', 'consumable')
+    list_display = ('consumable', 'user', 'quantity', 'price_at_issue', 'total_price', 'issued_at', 'is_written_off')
+    list_filter = ('is_written_off', 'issued_at', 'consumable')
     search_fields = ('consumable__name', 'user__last_name', 'user__username')

@@ -10,9 +10,7 @@
                 <div class="d-flex gap-2">
                     <button type="button" class="btn btn-sm btn-warning text-dark fw-semibold"
                             data-bs-toggle="modal" data-bs-target="#checkEmployeeModal">
-                       Уже числится за <strong>{{ user.first_name|default:user.username }} {{ user.last_name }}</strong>
-                        {% if user.position %}<span class="text-secondary d-block" style="font-size: 0.72rem;">{{ user.position }}</span>{% endif %}
-                    </span>
+                       Посмотреть, числится за сотрудником.
                     </button>
                     <a href="{% url 'core:consumable_list' %}" class="btn btn-sm btn-light">К складу</a>
                 </div>

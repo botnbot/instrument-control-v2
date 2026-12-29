@@ -255,6 +255,13 @@ class ConsumableIssue(models.Model):
         related_name='processed_consumable_issues',
         verbose_name="Кто выдал",
     )
+    price_at_issue = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name="Цена при выдаче (₽)",
+    )
 
     class Meta:
         verbose_name = "Выданный расходник"
