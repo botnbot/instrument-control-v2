@@ -270,6 +270,8 @@ class ConsumableIssue(models.Model):
 
     def save(self, *args, **kwargs):
         is_new = self.pk is None
+        if is_new and self.price_at_issue is None and self.consumable_id:
+            self.price_at_issue = self.consumable.price
         super().save(*args, **kwargs)
         if is_new:
             months = self.consumable.service_life_months
@@ -285,8 +287,12 @@ class ConsumableIssue(models.Model):
             )
 
     @property
+    def unit_price(self):
+        return self.price_at_issue if self.price_at_issue is not None else self.consumable.price
+
+    @property
     def total_price(self):
-        return self.consumable.price * self.quantity
+        return self.unit_price * self.quantity
 
     def __str__(self):
         if self.is_written_off:
