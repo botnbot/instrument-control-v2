@@ -929,6 +929,7 @@ def employee_active_items_api(request):
             'name': inst.name,
             'category': inst.category.name if inst.category else '—',
             'status': inst.get_status_display(),
+            'price': float(inst.price) if inst.price is not None else 0.0,
         }
         for inst in instruments_qs
     ]
@@ -944,6 +945,8 @@ def employee_active_items_api(request):
         {
             'name': item.consumable.name,
             'quantity': item.quantity,
+            'price': float(item.consumable.price),
+            'total_price': float(item.total_price),
             'issued_at': item.issued_at.strftime('%d.%m.%Y'),
             'write_off_at': item.write_off_at.strftime('%d.%m.%Y') if item.write_off_at else '—',
         }
@@ -959,5 +962,6 @@ def employee_active_items_api(request):
         'instruments': instruments_data,
         'consumables': consumables_data,
     })
+
 
 
