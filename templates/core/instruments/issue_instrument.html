@@ -2,107 +2,102 @@
 {% block title %}Выдача инструмента{% endblock %}
 
 {% block content %}
-<div class="container mt-4">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 class="mb-0">Выдача инструмента</h2>
-        <button type="button" class="btn btn-sm btn-warning text-dark fw-semibold" data-bs-toggle="modal" data-bs-target="#checkEmployeeModal">
-                       Посмотреть, что числится за сотрудником.
-        </button>
-    </div>
+<div class="row justify-content-center mt-4">
+    <div class="col-md-8">
+        <div class="card shadow-sm">
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Выдача инструмента</h5>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-warning text-dark fw-semibold"
+                            data-bs-toggle="modal" data-bs-target="#checkEmployeeModal">
+                        Посмотреть, что числится за сотрудником
+                    </button>
+                    <a href="{% url 'core:instrument_list' %}" class="btn btn-sm btn-light">К списку</a>
+                </div>
+            </div>
 
-    <!-- Шаг 1: Идентификация сотрудника по карте -->
-    <div class="card shadow-sm mb-4">
-        <div class="card-header bg-primary text-white">
-            <h5 class="mb-0">1. Идентификация сотрудника</h5>
-        </div>
-        <div class="card-body">
-            {% if rfid_error %}
-                <div class="alert alert-danger">{{ rfid_error }}</div>
-            {% endif %}
+            <div class="card-body">
+                <!-- Шаг 1: Идентификация сотрудника по карте -->
+                <h6 class="fw-bold mb-2">1. Идентификация сотрудника</h6>
 
-            {% if not user_to_assign %}
-                <p class="text-muted text-center mb-2">Приложите карту сотрудника к считывателю</p>
-            {% endif %}
+                {% if rfid_error %}
+                    <div class="alert alert-danger">{{ rfid_error }}</div>
+                {% endif %}
 
-            <form method="post" id="rfid-search-form" autocomplete="off">
-                {% csrf_token %}
+                {% if not user_to_assign %}
+                    <div class="alert alert-secondary text-center mb-0">
+                        <p class="text-muted mb-2">Приложите карту сотрудника к считывателю</p>
 
-                <div id="rfid-input-container" {% if not debug %}style="position: absolute; left: -9999px; opacity: 0;"{% endif %}>
-                    <div class="row g-2 align-items-center">
-                        <div class="col-md-6">
-                            <input type="text" name="rfid_card" id="rfid-card-input" class="form-control"
-                                   placeholder="Номер карты (для отладки)..."
-                                   {% if not user_to_assign %}autofocus{% endif %} required>
+                        <form method="post" id="rfid-search-form" autocomplete="off">
+                            {% csrf_token %}
+
+                            <div id="rfid-input-container" {% if not debug %}style="position: absolute; left: -9999px; opacity: 0;"{% endif %}>
+                                <div class="row g-2 justify-content-center align-items-center">
+                                    <div class="col-md-6">
+                                        <input type="text" name="rfid_card" id="rfid-card-input" class="form-control"
+                                               placeholder="Номер карты (для отладки)..." autofocus required>
+                                    </div>
+                                    <div class="col-auto">
+                                        <button type="submit" class="btn btn-primary" id="rfid-submit-btn">Найти</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="rfid-loading-container" class="d-none text-center my-2">
+                                <p class="text-primary fw-bold small mb-1">Считывание карты...</p>
+                                <div class="progress mx-auto" style="height: 20px; max-width: 350px;">
+                                    <div id="rfid-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary"
+                                         role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                {% else %}
+                    <div class="alert alert-success mb-4 d-flex justify-content-between align-items-center">
+                        <div>
+                            <strong>Сотрудник:</strong> {{ user_to_assign.last_name }} {{ user_to_assign.first_name }}
+                            {% if user_to_assign.position %}({{ user_to_assign.position }}){% endif %}
                         </div>
-                        <div class="col-auto">
-                            <button type="submit" class="btn btn-primary" id="rfid-submit-btn">Найти</button>
+                        <a href="{% url 'core:issue_instrument' %}" class="btn btn-outline-success btn-sm">Сменить сотрудника</a>
+                    </div>
+
+                    <!-- Шаг 2: Живой поиск и выдача инструмента -->
+                    <h6 class="fw-bold mb-2">2. Выберите инструмент для выдачи</h6>
+                    <form method="post" id="issue-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="user_id" value="{{ user_to_assign.pk }}">
+                        <input type="hidden" name="instrument_id" id="id_instrument" required>
+
+                        <div class="mb-3">
+                            <input type="text" id="instrument-search" class="form-control"
+                                   placeholder="Начните вводить инвентарный номер или название..."
+                                   autocomplete="off" autofocus required>
+                            <div id="search-results" class="list-group mt-1"></div>
                         </div>
-                    </div>
-                </div>
 
-                <div id="rfid-loading-container" class="d-none text-center my-2">
-                    <p class="text-muted small mb-1">Считывание карты...</p>
-                    <div class="progress mx-auto" style="height: 20px; max-width: 400px;">
-                        <div id="rfid-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-success"
-                             role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
-                    </div>
-                </div>
-            </form>
+                        <select id="available-instruments-data" class="d-none">
+                            {% for inst in available_instruments %}
+                                <option value="{{ inst.pk }}"
+                                        data-text="{{ inst.inventory_N }} — {{ inst.name }}{% if inst.category %} ({{ inst.category.name }}){% endif %}">
+                                </option>
+                            {% endfor %}
+                        </select>
 
-            {% if user_to_assign %}
-                <div class="alert alert-success mb-0 d-flex justify-content-between align-items-center">
-                    <div>
-                        <strong>Сотрудник:</strong> {{ user_to_assign.last_name }} {{ user_to_assign.first_name }}
-                        {% if user_to_assign.position %}({{ user_to_assign.position }}){% endif %}
-                    </div>
-                    <a href="{% url 'core:issue_instrument' %}" class="btn btn-outline-success btn-sm">Сменить сотрудника</a>
-                </div>
-            {% endif %}
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-success" id="issue-submit-btn" disabled>Выдать инструмент</button>
+                            <a href="{% url 'core:issue_instrument' %}" class="btn btn-secondary">Сбросить</a>
+                        </div>
+                    </form>
+                {% endif %}
+            </div>
         </div>
     </div>
-
-    <!-- Шаг 2: Живой поиск и выдача инструмента -->
-    {% if user_to_assign %}
-    <div class="card shadow-sm">
-        <div class="card-header bg-success text-white">
-            <h5 class="mb-0">2. Выберите инструмент для выдачи</h5>
-        </div>
-        <div class="card-body">
-            <form method="post" id="issue-form">
-                {% csrf_token %}
-                <input type="hidden" name="user_id" value="{{ user_to_assign.pk }}">
-                <input type="hidden" name="instrument_id" id="id_instrument" required>
-
-                <div class="mb-3">
-                    <label for="instrument-search" class="form-label">Инструмент (Инв. номер или Название)</label>
-                    <input type="text" id="instrument-search" class="form-control"
-                           placeholder="Начните вводить инвентарный номер или название..."
-                           autocomplete="off" autofocus required>
-                    <div id="search-results" class="list-group mt-1"></div>
-                </div>
-
-                <!-- Скрытый список доступных на складе инструментов для мгновенного поиска -->
-                <select id="available-instruments-data" class="d-none">
-                    {% for inst in available_instruments %}
-                        <option value="{{ inst.pk }}"
-                                data-text="{{ inst.inventory_N }} — {{ inst.name }}{% if inst.category %} ({{ inst.category.name }}){% endif %}">
-                        </option>
-                    {% endfor %}
-                </select>
-
-                <button type="submit" class="btn btn-success" id="issue-submit-btn" disabled>Выдать инструмент</button>
-                <a href="{% url 'core:issue_instrument' %}" class="btn btn-secondary">Сбросить</a>
-            </form>
-        </div>
-    </div>
-    {% endif %}
 </div>
 
 {% include "core/includes/check_employee_modal.html" %}
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // --- Логика считывания RFID-карты (как на странице входа) ---
     const rfidForm = document.getElementById('rfid-search-form');
     const cardInput = document.getElementById('rfid-card-input');
     const loadingContainer = document.getElementById('rfid-loading-container');
@@ -164,7 +159,6 @@ document.addEventListener('DOMContentLoaded', function() {
         }, 40);
     }
 
-    // --- Логика живого поиска инструмента ---
     const searchInput = document.getElementById('instrument-search');
     const resultsBox = document.getElementById('search-results');
     const hiddenInput = document.getElementById('id_instrument');
