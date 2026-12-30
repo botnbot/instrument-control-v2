@@ -3,7 +3,13 @@
 
 {% block content %}
 <div class="container mt-4">
-    <h2>Сдача инструмента на склад</h2>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="mb-0">Сдача инструмента на склад</h2>
+        <button type="button" class="btn btn-sm btn-warning text-dark fw-semibold"
+                data-bs-toggle="modal" data-bs-target="#checkEmployeeModal">
+            Посмотреть, что числится за сотрудником.
+        </button>
+    </div>
 
     <!-- Шаг 1: Идентификация сотрудника по карте -->
     <div class="card shadow-sm mb-4">
@@ -98,6 +104,8 @@
     {% endif %}
 </div>
 
+{% include "core/includes/check_employee_modal.html" %}
+
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const rfidForm = document.getElementById('rfid-search-form');
@@ -115,16 +123,25 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!isDebug) {
             cardInput.focus();
             document.addEventListener('click', function(e) {
-                if (!isSubmittingRfid && e.target.tagName !== 'A' && e.target.tagName !== 'BUTTON') {
+                if (!window.isCheckModalOpen && !isSubmittingRfid && e.target.tagName !== 'A' && e.target.tagName !== 'BUTTON') {
                     cardInput.focus();
                 }
             });
 
             cardInput.addEventListener('input', function() {
-                if (!isSubmittingRfid && this.value.trim().length >= cardLength) {
+                if (!window.isCheckModalOpen && !isSubmittingRfid && this.value.trim().length >= cardLength) {
                     showLoadingAndSubmit();
                 }
             });
+
+            const checkModal = document.getElementById('checkEmployeeModal');
+            if (checkModal) {
+                checkModal.addEventListener('hidden.bs.modal', function() {
+                    if (!isSubmittingRfid) {
+                        cardInput.focus();
+                    }
+                });
+            }
         }
 
         rfidForm.addEventListener('submit', function(e) {

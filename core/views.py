@@ -313,7 +313,6 @@ def issue_instrument(request):
 
 
 # === Сдача инструмента ===
-
 @login_required
 def return_instrument(request):
     if not is_storekeeper_or_admin(request.user):
@@ -326,10 +325,15 @@ def return_instrument(request):
     if request.method == 'POST' and 'rfid_card' in request.POST:
         rfid = request.POST.get('rfid_card', '').strip()
         if rfid:
-            try:
-                user_to_return = User.objects.get(rfid_card=rfid, is_active=True)
+            stripped_rfid = rfid.lstrip('0')
+            padded_rfid = rfid.zfill(getattr(settings, 'RFID_CARD_LENGTH', 10))
+            user_to_return = User.objects.filter(
+                Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid),
+                is_active=True,
+            ).first()
+            if user_to_return:
                 messages.success(request, f'Пользователь найден: {user_to_return}')
-            except User.DoesNotExist:
+            else:
                 rfid_error = "Пользователь с такой картой не найден или неактивен."
 
     if request.method == 'POST' and 'instrument_id' in request.POST:
@@ -358,12 +362,13 @@ def return_instrument(request):
             assigned_to=user_to_return
         ).select_related('category')
 
-    return render(request, 'core/return_instrument.html', {
+    return render(request, 'core/instruments/return_instrument.html', {
         'user_to_return': user_to_return,
         'rfid_error': rfid_error,
         'user_instruments': user_instruments,
+        'debug': settings.DEBUG,
+        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
     })
-
 
 # === Перемещения ===
 

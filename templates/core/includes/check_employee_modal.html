@@ -120,7 +120,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
     const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
-    const preselectedUserId = "{{ user_to_assign.pk|default:'' }}";
+        const preselectedUserId = "{{ user_to_assign.pk|default:user_to_return.pk|default:'' }}";
+
     let scanTimer = null;
     let lastLoadedData = null;
 
