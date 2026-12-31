@@ -57,51 +57,12 @@ class StorekeeperRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
 def search_instruments(request):
     query = request.GET.get('q', '').strip()
     if query:
-        instruments = Instrument.objects.filter(
-            is_deleted=False
-        ).filter(
-            Q(inventory_N__icontains=query) |
-            Q(name__icontains=query) |
-            Q(id__iexact=query)
-        )[:10]
+        instruments = Instrument.objects.filter(is_deleted=False).filter(Q(inventory_N__icontains=query) | Q(name__icontains=query) | Q(id__iexact=query))[:10]
     else:
         instruments = Instrument.objects.none()
 
-    data = [
-        {
-            'id': inst.id,
-            'text': f"{inst.inventory_N} - {inst.name}"
-        }
-        for inst in instruments
-    ]
+    data = [{'id': inst.id, 'text': f"{inst.inventory_N} - {inst.name}"} for inst in instruments]
     return JsonResponse({'results': data})
-
-
-class InstrumentListView(ListView):
-    model = Instrument
-    template_name = 'core/instruments/instrument_list.html'
-    context_object_name = 'instruments'
-    paginate_by = 10
-
-    def get_queryset(self):
-        queryset = (
-            Instrument.objects
-            .filter(is_deleted=False)
-            .select_related('category', 'assigned_to')
-            .prefetch_related('repairs')
-        )
-        if self.request.GET.get('show_written_off') != '1':
-            queryset = queryset.exclude(status=Instrument.STATUS_WRITTEN_OFF)
-        category_id = self.request.GET.get('category')
-        if category_id:
-            queryset = queryset.filter(category_id=category_id)
-        return queryset
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context['categories'] = Category.objects.all()
-        context['show_written_off'] = self.request.GET.get('show_written_off') == '1'
-        return context
 
 
 class InstrumentDetailView(DetailView):
@@ -171,11 +132,7 @@ def write_off_instrument(request, pk):
             return redirect('core:instrument_detail', pk=instrument.pk)
 
         with transaction.atomic():
-            WriteOff.objects.create(
-                instrument=instrument,
-                reason=reason,
-                user=request.user,
-            )
+            WriteOff.objects.create(instrument=instrument, reason=reason, user=request.user, )
             instrument.status = Instrument.STATUS_WRITTEN_OFF
             instrument.assigned_to = None
             instrument.save(update_fields=['status', 'assigned_to'])
@@ -210,12 +167,7 @@ class RepairListView(ListView):
 
     def get_queryset(self):
         queryset = super().get_queryset().select_related('instrument', 'repairer')
-        queryset = queryset.annotate(
-            duration_days=ExpressionWrapper(
-                F('date_of_receipt_from_repair') - F('date_of_delivery_for_repair'),
-                output_field=DurationField()
-            )
-        )
+        queryset = queryset.annotate(duration_days=ExpressionWrapper(F('date_of_receipt_from_repair') - F('date_of_delivery_for_repair'), output_field=DurationField()))
 
         sort = self.request.GET.get('sort', 'date_of_delivery_for_repair')
         order = self.request.GET.get('order', 'desc')
@@ -223,13 +175,7 @@ class RepairListView(ListView):
         if sort == 'duration':
             sort = 'duration_days'
 
-        allowed_sort_fields = [
-            'instrument__name',
-            'repairer__name',
-            'date_of_delivery_for_repair',
-            'date_of_receipt_from_repair',
-            'duration_days',
-        ]
+        allowed_sort_fields = ['instrument__name', 'repairer__name', 'date_of_delivery_for_repair', 'date_of_receipt_from_repair', 'duration_days', ]
         if sort in allowed_sort_fields:
             if order == 'desc':
                 sort = '-' + sort
@@ -258,6 +204,43 @@ class RepairCreateView(StorekeeperRequiredMixin, CreateView):
         return initial
 
 
+class InstrumentListView(ListView):
+    model = Instrument
+    template_name = 'core/instruments/instrument_list.html'
+    context_object_name = 'instruments'
+    paginate_by = 10
+
+    def get_queryset(self):
+        queryset = (Instrument.objects.filter(is_deleted=False).select_related('category', 'assigned_to').prefetch_related('repairs'))
+
+        status = self.request.GET.get('status', '').strip()
+        if status == 'ALL':
+            pass
+        elif status:
+            queryset = queryset.filter(status=status)
+        elif self.request.GET.get('show_written_off') != '1':
+            queryset = queryset.exclude(status=Instrument.STATUS_WRITTEN_OFF)
+
+        query = self.request.GET.get('q', '').strip()
+        if query:
+            queryset = queryset.filter(Q(inventory_N__icontains=query) | Q(name__icontains=query))
+
+        category_id = self.request.GET.get('category')
+        if category_id:
+            queryset = queryset.filter(category_id=category_id)
+
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['categories'] = Category.objects.all()
+        context['status_choices'] = Instrument.STATUS_CHOICES
+        context['current_status'] = self.request.GET.get('status', '').strip()
+        context['search_query'] = self.request.GET.get('q', '').strip()
+        context['show_written_off'] = self.request.GET.get('show_written_off') == '1'
+        return context
+
+
 @login_required
 def issue_instrument(request):
     if not is_storekeeper_or_admin(request.user):
@@ -272,10 +255,7 @@ def issue_instrument(request):
         if rfid:
             stripped_rfid = rfid.lstrip('0')
             padded_rfid = rfid.zfill(getattr(settings, 'RFID_CARD_LENGTH', 10))
-            user_to_assign = User.objects.filter(
-                Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid),
-                is_active=True,
-            ).first()
+            user_to_assign = User.objects.filter(Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid), is_active=True, ).first()
             if user_to_assign:
                 messages.success(request, f'Пользователь найден: {user_to_assign}')
             else:
@@ -296,20 +276,11 @@ def issue_instrument(request):
             messages.success(request, f'Инструмент "{instrument.name}" выдан пользователю {user_to_assign}.')
             return redirect('core:issue_instrument')
 
-    available_instruments = Instrument.objects.filter(
-        is_deleted=False,
-        status=Instrument.STATUS_IN_USE,
-        assigned_to__isnull=True
-    ).select_related('category')
+    available_instruments = Instrument.objects.filter(is_deleted=False, status=Instrument.STATUS_IN_USE, assigned_to__isnull=True).select_related('category')
 
-    return render(request, 'core/instruments/issue_instrument.html', {
-        'user_to_assign': user_to_assign,
-        'rfid_error': rfid_error,
-        'available_instruments': available_instruments,
-        'debug': settings.DEBUG,
-        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
-    })
-
+    return render(request, 'core/instruments/issue_instrument.html',
+                  {'user_to_assign': user_to_assign, 'rfid_error': rfid_error, 'available_instruments': available_instruments, 'debug': settings.DEBUG,
+                      'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10), })
 
 
 # === Сдача инструмента ===
@@ -327,10 +298,7 @@ def return_instrument(request):
         if rfid:
             stripped_rfid = rfid.lstrip('0')
             padded_rfid = rfid.zfill(getattr(settings, 'RFID_CARD_LENGTH', 10))
-            user_to_return = User.objects.filter(
-                Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid),
-                is_active=True,
-            ).first()
+            user_to_return = User.objects.filter(Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid), is_active=True, ).first()
             if user_to_return:
                 messages.success(request, f'Пользователь найден: {user_to_return}')
             else:
@@ -351,24 +319,14 @@ def return_instrument(request):
 
     user_instruments = []
     if user_to_return:
-        user_instruments = Instrument.objects.filter(
-            is_deleted=False,
-            assigned_to=user_to_return
-        ).select_related('category')
+        user_instruments = Instrument.objects.filter(is_deleted=False, assigned_to=user_to_return).select_related('category')
     elif request.method == 'GET' and request.GET.get('user_id'):
         user_to_return = get_object_or_404(User, pk=request.GET.get('user_id'))
-        user_instruments = Instrument.objects.filter(
-            is_deleted=False,
-            assigned_to=user_to_return
-        ).select_related('category')
+        user_instruments = Instrument.objects.filter(is_deleted=False, assigned_to=user_to_return).select_related('category')
 
-    return render(request, 'core/instruments/return_instrument.html', {
-        'user_to_return': user_to_return,
-        'rfid_error': rfid_error,
-        'user_instruments': user_instruments,
-        'debug': settings.DEBUG,
-        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
-    })
+    return render(request, 'core/instruments/return_instrument.html', {'user_to_return': user_to_return, 'rfid_error': rfid_error, 'user_instruments': user_instruments, 'debug': settings.DEBUG,
+        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10), })
+
 
 # === Перемещения ===
 
@@ -452,10 +410,7 @@ def return_from_repair(request, pk):
                 messages.error(request, "Некорректная стоимость ремонта.")
                 return redirect('core:instrument_list')
 
-        repair = Repair.objects.filter(
-            instrument=instrument,
-            date_of_receipt_from_repair__isnull=True
-        ).order_by('-date_of_delivery_for_repair').first()
+        repair = Repair.objects.filter(instrument=instrument, date_of_receipt_from_repair__isnull=True).order_by('-date_of_delivery_for_repair').first()
 
         if not repair:
             messages.warning(request, "Не найден активный ремонт для этого инструмента.")
@@ -491,10 +446,7 @@ def return_from_relocation(request, pk):
         return redirect('core:instrument_list')
 
     if request.method == 'POST':
-        relocation = Relocation.objects.filter(
-            instrument=instrument,
-            return_at__isnull=True
-        ).order_by('-date', '-id').first()
+        relocation = Relocation.objects.filter(instrument=instrument, return_at__isnull=True).order_by('-date', '-id').first()
 
         if relocation:
             relocation.return_at = timezone.now().date()
@@ -530,15 +482,8 @@ def backup_view(request):
             env = os.environ.copy()
             env['PGPASSWORD'] = settings.DATABASES['default']['PASSWORD']
 
-            command = [
-                pg_dump_path,
-                "-h", settings.DATABASES['default']['HOST'],
-                "-p", str(settings.DATABASES['default']['PORT']),
-                "-U", settings.DATABASES['default']['USER'],
-                "-F", "c",
-                "-f", str(backup_path),
-                settings.DATABASES['default']['NAME']
-            ]
+            command = [pg_dump_path, "-h", settings.DATABASES['default']['HOST'], "-p", str(settings.DATABASES['default']['PORT']), "-U", settings.DATABASES['default']['USER'], "-F", "c", "-f",
+                str(backup_path), settings.DATABASES['default']['NAME']]
 
             subprocess.run(command, env=env, check=True)
 
@@ -574,12 +519,7 @@ def backup_download(request, filename: str):
     if root not in target.parents or not target.is_file():
         raise Http404
 
-    return FileResponse(
-        open(target, "rb"),
-        as_attachment=True,
-        filename=target.name,
-        content_type="application/octet-stream",
-    )
+    return FileResponse(open(target, "rb"), as_attachment=True, filename=target.name, content_type="application/octet-stream", )
 
 
 @login_required
@@ -612,16 +552,8 @@ def restore_view(request):
             env = os.environ.copy()
             env['PGPASSWORD'] = settings.DATABASES['default']['PASSWORD']
 
-            command = [
-                pg_restore_path,
-                "-h", settings.DATABASES['default']['HOST'],
-                "-p", str(settings.DATABASES['default']['PORT']),
-                "-U", settings.DATABASES['default']['USER'],
-                "-d", settings.DATABASES['default']['NAME'],
-                "--clean",
-                "--if-exists",
-                str(temp_dump_path)
-            ]
+            command = [pg_restore_path, "-h", settings.DATABASES['default']['HOST'], "-p", str(settings.DATABASES['default']['PORT']), "-U", settings.DATABASES['default']['USER'], "-d",
+                settings.DATABASES['default']['NAME'], "--clean", "--if-exists", str(temp_dump_path)]
 
             subprocess.run(command, env=env, check=True)
             temp_dump_path.unlink()
@@ -658,21 +590,15 @@ def sync_timecontrol_view(request):
             for err in stats['errors']:
                 messages.error(request, err)
 
-        messages.success(
-            request,
-            f"Синхронизация завершена. Создано: {stats.get('created', 0)}, "
-            f"Обновлено: {stats.get('updated', 0)}, "
-            f"Удалено: {stats.get('deleted', 0)}. "
-            f"Всего обработано: {stats.get('total_processed', 0)}."
-        )
+        messages.success(request, f"Синхронизация завершена. Создано: {stats.get('created', 0)}, "
+                                  f"Обновлено: {stats.get('updated', 0)}, "
+                                  f"Удалено: {stats.get('deleted', 0)}. "
+                                  f"Всего обработано: {stats.get('total_processed', 0)}.")
 
         if stats.get('deleted_users'):
             kept_str = ", ".join(stats['deleted_users'])
-            messages.warning(
-                request,
-                f"ВНИМАНИЕ: В базе найдены пользователи, которых нет в TimeControl: {kept_str}. "
-                f"Они НЕ БЫЛИ УДАЛЕНЫ. Проверьте их вручную."
-            )
+            messages.warning(request, f"ВНИМАНИЕ: В базе найдены пользователи, которых нет в TimeControl: {kept_str}. "
+                                      f"Они НЕ БЫЛИ УДАЛЕНЫ. Проверьте их вручную.")
 
         return redirect('core:sync_timecontrol')
 
@@ -681,26 +607,12 @@ def sync_timecontrol_view(request):
 
 @staff_member_required
 def duplicate_cards_view(request):
-    duplicate_cards = (
-        User.objects
-        .exclude(rfid_card__isnull=True)
-        .exclude(rfid_card='')
-        .values('rfid_card')
-        .annotate(count=Count('id'))
-        .filter(count__gt=1)
-        .order_by('-count')
-    )
+    duplicate_cards = (User.objects.exclude(rfid_card__isnull=True).exclude(rfid_card='').values('rfid_card').annotate(count=Count('id')).filter(count__gt=1).order_by('-count'))
 
     results = []
     for item in duplicate_cards:
-        users = User.objects.filter(rfid_card=item['rfid_card']).values(
-            'id', 'username', 'last_name', 'first_name', 'is_active'
-        )
-        results.append({
-            'card': item['rfid_card'],
-            'count': item['count'],
-            'users': users
-        })
+        users = User.objects.filter(rfid_card=item['rfid_card']).values('id', 'username', 'last_name', 'first_name', 'is_active')
+        results.append({'card': item['rfid_card'], 'count': item['count'], 'users': users})
 
     return render(request, 'core/duplicate_cards.html', {'results': results})
 
@@ -712,10 +624,7 @@ def consumable_list(request):
         return redirect('core:instrument_list')
 
     # Автоматически списываем расходники, у которых истёк срок службы
-    ConsumableIssue.objects.filter(
-        is_written_off=False,
-        write_off_at__lte=timezone.now(),
-    ).update(is_written_off=True)
+    ConsumableIssue.objects.filter(is_written_off=False, write_off_at__lte=timezone.now(), ).update(is_written_off=True)
 
     query = request.GET.get('q', '').strip()
     consumables_qs = Consumables.objects.all().order_by('name')
@@ -728,18 +637,9 @@ def consumable_list(request):
     page_obj = paginator.get_page(page_number)
 
     # Последние 5 операций выдачи и списания
-    recent_issues = (
-        ConsumableIssue.objects
-        .select_related('consumable', 'user', 'issued_by')
-        .order_by('-issued_at')[:5]
-    )
+    recent_issues = (ConsumableIssue.objects.select_related('consumable', 'user', 'issued_by').order_by('-issued_at')[:5])
 
-    return render(request, 'core/consumables/consumable_list.html', {
-        'consumables': page_obj,
-        'page_obj': page_obj,
-        'recent_issues': recent_issues,
-        'search_query': query,
-    })
+    return render(request, 'core/consumables/consumable_list.html', {'consumables': page_obj, 'page_obj': page_obj, 'recent_issues': recent_issues, 'search_query': query, })
 
 
 @login_required
@@ -780,13 +680,7 @@ def consumable_create(request):
                 messages.error(request, 'Некорректно указан срок службы (в месяцах).')
                 return redirect('core:consumable_list')
 
-        Consumables.objects.create(
-            name=name,
-            price=price,
-            quantity=quantity,
-            min_quantity=min_quantity,
-            service_life_months=service_life_months,
-        )
+        Consumables.objects.create(name=name, price=price, quantity=quantity, min_quantity=min_quantity, service_life_months=service_life_months, )
         messages.success(request, f'Расходник «{name}» оприходован на склад ({quantity} шт. по {price} ₽).')
     return redirect('core:consumable_list')
 
@@ -838,10 +732,7 @@ def consumable_issue(request):
 
         stripped_rfid = rfid.lstrip('0')
         padded_rfid = rfid.zfill(getattr(settings, 'RFID_CARD_LENGTH', 10))
-        employee = User.objects.filter(
-            Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid),
-            is_active=True,
-        ).first()
+        employee = User.objects.filter(Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid), is_active=True, ).first()
 
         if not employee:
             messages.error(request, f'Сотрудник с картой {rfid} не найден или неактивен.')
@@ -854,40 +745,26 @@ def consumable_issue(request):
                 return redirect('core:consumable_issue')
 
             if consumable.quantity < qty:
-                messages.error(
-                    request,
-                    f'Недостаточно на складе: «{consumable.name}» осталось {consumable.quantity} шт. (запрошено {qty} шт.).'
-                )
+                messages.error(request, f'Недостаточно на складе: «{consumable.name}» осталось {consumable.quantity} шт. (запрошено {qty} шт.).')
                 return redirect(f"{reverse('core:consumable_issue')}?consumable={consumable.pk}")
 
             consumable.quantity -= qty
             consumable.save(update_fields=['quantity'])
 
-            issue = ConsumableIssue.objects.create(
-                consumable=consumable,
-                user=employee,
-                quantity=qty,
-                issued_by=request.user,
-            )
+            issue = ConsumableIssue.objects.create(consumable=consumable, user=employee, quantity=qty, issued_by=request.user, )
 
         emp_name = f"{employee.last_name} {employee.first_name}".strip() or employee.username
         if issue.is_written_off:
             msg = f'Выдано и списано: «{consumable.name}» ({qty} шт. на сумму {consumable.price * qty} ₽) → {emp_name}.'
         else:
             write_off_str = issue.write_off_at.strftime('%d.%m.%Y') if issue.write_off_at else ''
-            msg = (
-                f'Выдано в эксплуатацию до {write_off_str}: «{consumable.name}» '
-                f'({qty} шт. на сумму {consumable.price * qty} ₽) → {emp_name}.'
-            )
+            msg = (f'Выдано в эксплуатацию до {write_off_str}: «{consumable.name}» '
+                   f'({qty} шт. на сумму {consumable.price * qty} ₽) → {emp_name}.')
         messages.success(request, msg)
         return redirect('core:consumable_issue')
 
-    return render(request, 'core/consumables/consumable_issue.html', {
-        'available_consumables': available_consumables,
-        'preselected_id': preselected_id,
-        'debug': settings.DEBUG,
-        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10),
-    })
+    return render(request, 'core/consumables/consumable_issue.html',
+                  {'available_consumables': available_consumables, 'preselected_id': preselected_id, 'debug': settings.DEBUG, 'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10), })
 
 
 @login_required
@@ -896,10 +773,7 @@ def employee_active_items_api(request):
         return JsonResponse({'error': 'Нет прав доступа'}, status=403)
 
     # Обновляем автосписание перед формированием списка
-    ConsumableIssue.objects.filter(
-        is_written_off=False,
-        write_off_at__lte=timezone.now(),
-    ).update(is_written_off=True)
+    ConsumableIssue.objects.filter(is_written_off=False, write_off_at__lte=timezone.now(), ).update(is_written_off=True)
 
     rfid = request.GET.get('rfid', '').strip()
     user_id = request.GET.get('user_id', '').strip()
@@ -910,63 +784,26 @@ def employee_active_items_api(request):
     elif rfid:
         stripped_rfid = rfid.lstrip('0')
         padded_rfid = rfid.zfill(getattr(settings, 'RFID_CARD_LENGTH', 10))
-        employee = User.objects.filter(
-            Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid),
-            is_active=True,
-        ).first()
+        employee = User.objects.filter(Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid), is_active=True, ).first()
     else:
         return JsonResponse({'error': 'Приложите карту сотрудника'}, status=400)
 
     if not employee:
         return JsonResponse({'error': f'Сотрудник с картой {rfid} не найден или неактивен.'}, status=404)
 
-    instruments_qs = (
-        Instrument.objects
-        .filter(assigned_to=employee, is_deleted=False)
-        .exclude(status=Instrument.STATUS_WRITTEN_OFF)
-        .select_related('category')
-        .order_by('name')
-    )
+    instruments_qs = (Instrument.objects.filter(assigned_to=employee, is_deleted=False).exclude(status=Instrument.STATUS_WRITTEN_OFF).select_related('category').order_by('name'))
 
-    instruments_data = [
-        {
-            'inv_number': inst.inventory_N,
-            'name': inst.name,
-            'category': inst.category.name if inst.category else '—',
-            'status': inst.get_status_display(),
-            'price': float(inst.price) if inst.price is not None else 0.0,
-        }
-        for inst in instruments_qs
-    ]
+    instruments_data = [{'inv_number': inst.inventory_N, 'name': inst.name, 'category': inst.category.name if inst.category else '—', 'status': inst.get_status_display(),
+        'price': float(inst.price) if inst.price is not None else 0.0, } for inst in instruments_qs]
 
-    consumables_qs = (
-        ConsumableIssue.objects
-        .filter(user=employee, is_written_off=False)
-        .select_related('consumable')
-        .order_by('write_off_at')
-    )
+    consumables_qs = (ConsumableIssue.objects.filter(user=employee, is_written_off=False).select_related('consumable').order_by('write_off_at'))
 
     consumables_data = [
-        {
-            'name': item.consumable.name,
-            'quantity': item.quantity,
-            'price': float(item.unit_price),
-            'total_price': float(item.total_price),
-            'issued_at': item.issued_at.strftime('%d.%m.%Y'),
-            'write_off_at': item.write_off_at.strftime('%d.%m.%Y') if item.write_off_at else '—',
-        }
-        for item in consumables_qs
-    ]
+        {'name': item.consumable.name, 'quantity': item.quantity, 'price': float(item.unit_price), 'total_price': float(item.total_price), 'issued_at': item.issued_at.strftime('%d.%m.%Y'),
+            'write_off_at': item.write_off_at.strftime('%d.%m.%Y') if item.write_off_at else '—', } for item in consumables_qs]
 
     emp_name = f"{employee.last_name} {employee.first_name}".strip() or employee.username
     if employee.position:
         emp_name += f" ({employee.position})"
 
-    return JsonResponse({
-        'employee': emp_name,
-        'instruments': instruments_data,
-        'consumables': consumables_data,
-    })
-
-
-
+    return JsonResponse({'employee': emp_name, 'instruments': instruments_data, 'consumables': consumables_data, })

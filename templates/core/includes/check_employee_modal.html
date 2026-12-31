@@ -102,374 +102,247 @@
         }
     }
 </style>
-
 <script>
-    window.isCheckModalOpen = false;
+window.isCheckModalOpen = false;
 
-    document.addEventListener('DOMContentLoaded', function() {
-        const checkModal = document.getElementById('checkEmployeeModal');
-        const checkRfidInput = document.getElementById('check-rfid-input');
-        const checkRfidBtn = document.getElementById('check-rfid-btn');
-        const checkPrintBtn = document.getElementById('check-print-btn');
-        const checkErrorAlert = document.getElementById('check-error-alert');
-        const checkResultsBox = document.getElementById('check-results-box');
-        const checkEmpName = document.getElementById('check-emp-name');
-        const checkInstBody = document.getElementById('check-instruments-body');
-        <script>
-    window.isCheckModalOpen = false;
+document.addEventListener('DOMContentLoaded', function() {
+    const checkModal = document.getElementById('checkEmployeeModal');
+    const checkRfidInput = document.getElementById('check-rfid-input');
+    const checkRfidBtn = document.getElementById('check-rfid-btn');
+    const checkPrintBtn = document.getElementById('check-print-btn');
+    const checkErrorAlert = document.getElementById('check-error-alert');
+    const checkResultsBox = document.getElementById('check-results-box');
+    const checkEmpName = document.getElementById('check-emp-name');
+    const checkInstBody = document.getElementById('check-instruments-body');
+    const checkConsBody = document.getElementById('check-consumables-body');
+    const printSheet = document.getElementById('print-employee-sheet');
 
-    document.addEventListener('DOMContentLoaded', function() {
-        const checkModal = document.getElementById('checkEmployeeModal');
-        const checkRfidInput = document.getElementById('check-rfid-input');
-        const checkRfidBtn = document.getElementById('check-rfid-btn');
-        const checkPrintBtn = document.getElementById('check-print-btn');
-        const checkErrorAlert = document.getElementById('check-error-alert');
-        const checkResultsBox = document.getElementById('check-results-box');
-        const checkEmpName = document.getElementById('check-emp-name');
-        const checkInstBody = document.getElementById('check-instruments-body');
-        const checkConsBody = document.getElementById('check-consumables-body');
-        const printSheet = document.getElementById('print-employee-sheet');
+    const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
+    const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
+    const preselectedUserId = "{% if user_to_assign %}{{ user_to_assign.pk }}{% elif user_to_return %}{{ user_to_return.pk }}{% endif %}";
 
-        const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
-        const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
-        const preselectedUserId = "{% if user_to_assign %}{{ user_to_assign.pk }}{% elif user_to_return %}{{ user_to_return.pk }}{% endif %}";
+    let scanTimer = null;
+    let lastLoadedData = null;
+    let isFetching = false;
 
-        let scanTimer = null;
-        let lastLoadedData = null;
-        let isFetching = false;
+    if (!checkModal) return;
 
-        if (!checkModal) return;
+    if (printSheet && printSheet.parentElement !== document.body) {
+        document.body.appendChild(printSheet);
+    }
 
-        if (printSheet && printSheet.parentElement !== document.body) {
-            document.body.appendChild(printSheet);
-        }
+    function formatRub(val) {
+        const num = Number(val) || 0;
+        return num.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₽';
+    }
 
-        function formatRub(val) {
-            const num = Number(val) || 0;
-            return num.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₽';
-        }
+    function focusRfidInput() {
+        setTimeout(() => {
+            if (window.isCheckModalOpen && checkRfidInput) {
+                checkRfidInput.focus();
+            }
+        }, 50);
+    }
 
-        function focusRfidInput() {
-            setTimeout(() => {
-                if (window.isCheckModalOpen && checkRfidInput) {
-                    checkRfidInput.focus();
-                }
-            }, 50);
-        }
+    function addCell(row, text, align = 'left', bold = false) {
+        const cell = document.createElement('td');
+        cell.textContent = text;
+        cell.style.textAlign = align;
+        if (bold) cell.style.fontWeight = 'bold';
+        row.appendChild(cell);
+        return cell;
+    }
 
-        function addCell(row, text, align = 'left', bold = false) {
-            const cell = document.createElement('td');
-            cell.textContent = text;
-            cell.style.textAlign = align;
-            if (bold) cell.style.fontWeight = 'bold';
-            row.appendChild(cell);
-            return cell;
-        }
+    function renderEmployeeData(url) {
+        if (isFetching) return;
+        isFetching = true;
+        checkErrorAlert.classList.add('d-none');
 
-        function renderEmployeeData(url) {
-            if (isFetching) return;
-            isFetching = true;
-            checkErrorAlert.classList.add('d-none');
-
-            fetch(url)
-                .then(res => res.json().then(data => ({ ok: res.ok, data })))
-                .then(({ ok, data }) => {
-                    if (!ok) {
-                        lastLoadedData = null;
-                        checkResultsBox.classList.add('d-none');
-                        if (checkPrintBtn) checkPrintBtn.classList.add('d-none');
-                        checkErrorAlert.textContent = data.error || 'Ошибка при получении данных';
-                        checkErrorAlert.classList.remove('d-none');
-                        checkRfidInput.value = '';
-                        focusRfidInput();
-                        return;
-                    }
-
-                    lastLoadedData = data;
-                    checkEmpName.textContent = data.employee;
-
-                    checkInstBody.innerHTML = '';
-                    if (data.instruments.length === 0) {
-                        const tr = document.createElement('tr');
-                        const td = addCell(tr, 'Нет закреплённых инструментов', 'center');
-                        td.colSpan = 4;
-                        td.className = 'text-muted';
-                        checkInstBody.appendChild(tr);
-                    } else {
-                        data.instruments.forEach(item => {
-                            const tr = document.createElement('tr');
-                            addCell(tr, item.inv_number);
-                            addCell(tr, item.name, 'left', true);
-                            addCell(tr, item.category);
-                            addCell(tr, item.status);
-                            checkInstBody.appendChild(tr);
-                        });
-                    }
-
-                    checkConsBody.innerHTML = '';
-                    if (data.consumables.length === 0) {
-                        const tr = document.createElement('tr');
-                        const td = addCell(tr, 'Нет не списанных расходников', 'center');
-                        td.colSpan = 4;
-                        td.className = 'text-muted';
-                        checkConsBody.appendChild(tr);
-                    } else {
-                        data.consumables.forEach(item => {
-                            const tr = document.createElement('tr');
-                            addCell(tr, item.name, 'left', true);
-                            addCell(tr, item.quantity + ' шт.');
-                            addCell(tr, item.issued_at);
-                            addCell(tr, 'до ' + item.write_off_at);
-                            checkConsBody.appendChild(tr);
-                        });
-                    }
-
-                    checkResultsBox.classList.remove('d-none');
-                    if (checkPrintBtn) checkPrintBtn.classList.remove('d-none');
+        fetch(url)
+            .then(res => res.json().then(data => ({ ok: res.ok, data })))
+            .then(({ ok, data }) => {
+                if (!ok) {
+                    lastLoadedData = null;
+                    checkResultsBox.classList.add('d-none');
+                    if (checkPrintBtn) checkPrintBtn.classList.add('d-none');
+                    checkErrorAlert.textContent = data.error || 'Ошибка при получении данных';
+                    checkErrorAlert.classList.remove('d-none');
                     checkRfidInput.value = '';
                     focusRfidInput();
-                })
-                .catch(() => {
-                    lastLoadedData = null;
-                    if (checkPrintBtn) checkPrintBtn.classList.add('d-none');
-                    checkErrorAlert.textContent = 'Ошибка соединения с сервером';
-                    checkErrorAlert.classList.remove('d-none');
-                    focusRfidInput();
-                })
-                .finally(() => {
-                    isFetching = false;
-                });
-        }
-
-        function buildPrintTable(headers, rowsBuilder) {
-            const table = document.createElement('table');
-            const thead = document.createElement('thead');
-            const headRow = document.createElement('tr');
-
-            headers.forEach(h => {
-                const th = document.createElement('th');
-                th.textContent = h.label;
-                th.style.textAlign = h.align || 'left';
-                headRow.appendChild(th);
-            });
-            thead.appendChild(headRow);
-            table.appendChild(thead);
-
-            const tbody = document.createElement('tbody');
-            rowsBuilder(tbody);
-            table.appendChild(tbody);
-            return table;
-        }
-
-        function printEmployeeItems() {
-            if (!lastLoadedData || !printSheet) return;
-            printSheet.innerHTML = '';
-
-            const title = document.createElement('h3');
-            title.textContent = 'Справка о числящихся инструментах и расходных материалах';
-            title.style.textAlign = 'center';
-            title.style.marginBottom = '12px';
-            printSheet.appendChild(title);
-
-            const now = new Date();
-            const dateStr = now.toLocaleDateString('ru-RU') + ' ' + now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-
-            const meta = document.createElement('div');
-            meta.style.marginBottom = '14px';
-
-            const empLine = document.createElement('div');
-            empLine.textContent = 'Сотрудник: ' + lastLoadedData.employee;
-
-            const dateLine = document.createElement('div');
-            dateLine.textContent = 'Дата формирования: ' + dateStr;
-
-            meta.appendChild(empLine);
-            meta.appendChild(dateLine);
-            printSheet.appendChild(meta);
-
-            // 1. Таблица инструментов
-            const instTitle = document.createElement('h5');
-            instTitle.textContent = '1. Закреплённые инструменты';
-            instTitle.style.margin = '10px 0 6px 0';
-            printSheet.appendChild(instTitle);
-
-            let instTotal = 0;
-            const instTable = buildPrintTable(
-                [
-                    { label: '№', align: 'center' },
-                    { label: 'Инв. номер' },
-                    { label: 'Наименование' },
-                    { label: 'Категория' },
-                    { label: 'Статус' },
-                    { label: 'Стоимость', align: 'right' }
-                ],
-                tbody => {
-                    if (lastLoadedData.instruments.length === 0) {
-                        const tr = document.createElement('tr');
-                        const td = addCell(tr, 'Нет закреплённых инструментов', 'center');
-                        td.colSpan = 6;
-                        tbody.appendChild(tr);
-                    } else {
-                        lastLoadedData.instruments.forEach((item, idx) => {
-                            const price = Number(item.price) || 0;
-                            instTotal += price;
-                            const tr = document.createElement('tr');
-                            addCell(tr, String(idx + 1), 'center');
-                            addCell(tr, item.inv_number);
-                            addCell(tr, item.name);
-                            addCell(tr, item.category);
-                            addCell(tr, item.status);
-                            addCell(tr, formatRub(price), 'right');
-                            tbody.appendChild(tr);
-                        });
-
-                        const totalRow = document.createElement('tr');
-                        const labelCell = addCell(totalRow, 'Итого по инструментам:', 'right', true);
-                        labelCell.colSpan = 5;
-                        addCell(totalRow, formatRub(instTotal), 'right', true);
-                        tbody.appendChild(totalRow);
-                    }
+                    return;
                 }
-            );
-            printSheet.appendChild(instTable);
 
-            // 2. Таблица расходников
-            const consTitle = document.createElement('h5');
-            consTitle.textContent = '2. Не списанные расходники и малоценка (в эксплуатации)';
-            consTitle.style.margin = '14px 0 6px 0';
-            printSheet.appendChild(consTitle);
+                lastLoadedData = data;
+                checkEmpName.textContent = data.employee;
 
-            let consTotal = 0;
-            const consTable = buildPrintTable(
-                [
-                    { label: '№', align: 'center' },
-                    { label: 'Наименование' },
-                    { label: 'Кол-во', align: 'center' },
-                    { label: 'Цена (ед.)', align: 'right' },
-                    { label: 'Сумма', align: 'right' },
-                    { label: 'Выдано', align: 'center' },
-                    { label: 'Списание', align: 'center' }
-                ],
-                tbody => {
-                    if (lastLoadedData.consumables.length === 0) {
+                checkInstBody.innerHTML = '';
+                if (data.instruments.length === 0) {
+                    const tr = document.createElement('tr');
+                    const td = addCell(tr, 'Нет закреплённых инструментов', 'center');
+                    td.colSpan = 4;
+                    td.className = 'text-muted';
+                    checkInstBody.appendChild(tr);
+                } else {
+                    data.instruments.forEach(item => {
                         const tr = document.createElement('tr');
-                        const td = addCell(tr, 'Нет не списанных расходников', 'center');
-                        td.colSpan = 7;
+                        addCell(tr, item.inv_number);
+                        addCell(tr, item.name, 'left', true);
+                        addCell(tr, item.category);
+                        addCell(tr, item.status);
+                        checkInstBody.appendChild(tr);
+                    });
+                }
+
+                checkConsBody.innerHTML = '';
+                if (data.consumables.length === 0) {
+                    const tr = document.createElement('tr');
+                    const td = addCell(tr, 'Нет не списанных расходников', 'center');
+                    td.colSpan = 4;
+                    td.className = 'text-muted';
+                    checkConsBody.appendChild(tr);
+                } else {
+                    data.consumables.forEach(item => {
+                        const tr = document.createElement('tr');
+                        addCell(tr, item.name, 'left', true);
+                        addCell(tr, item.quantity + ' шт.');
+                        addCell(tr, item.issued_at);
+                        addCell(tr, 'до ' + item.write_off_at);
+                        checkConsBody.appendChild(tr);
+                    });
+                }
+
+                checkResultsBox.classList.remove('d-none');
+                if (checkPrintBtn) checkPrintBtn.classList.remove('d-none');
+                checkRfidInput.value = '';
+                focusRfidInput();
+            })
+            .catch(() => {
+                lastLoadedData = null;
+                if (checkPrintBtn) checkPrintBtn.classList.add('d-none');
+                checkErrorAlert.textContent = 'Ошибка соединения с сервером';
+                checkErrorAlert.classList.remove('d-none');
+                focusRfidInput();
+            })
+            .finally(() => {
+                isFetching = false;
+            });
+    }
+
+    function buildPrintTable(headers, rowsBuilder) {
+        const table = document.createElement('table');
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+
+        headers.forEach(h => {
+            const th = document.createElement('th');
+            th.textContent = h.label;
+            th.style.textAlign = h.align || 'left';
+            headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement('tbody');
+        rowsBuilder(tbody);
+        table.appendChild(tbody);
+        return table;
+    }
+
+    function printEmployeeItems() {
+        if (!lastLoadedData || !printSheet) return;
+        printSheet.innerHTML = '';
+
+        const title = document.createElement('h3');
+        title.textContent = 'Справка о числящихся инструментах и расходных материалах';
+        title.style.textAlign = 'center';
+        title.style.marginBottom = '12px';
+        printSheet.appendChild(title);
+
+        const now = new Date();
+        const dateStr = now.toLocaleDateString('ru-RU') + ' ' + now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+        const meta = document.createElement('div');
+        meta.style.marginBottom = '14px';
+
+        const empLine = document.createElement('div');
+        empLine.textContent = 'Сотрудник: ' + lastLoadedData.employee;
+
+        const dateLine = document.createElement('div');
+        dateLine.textContent = 'Дата формирования: ' + dateStr;
+
+        meta.appendChild(empLine);
+        meta.appendChild(dateLine);
+        printSheet.appendChild(meta);
+
+        const instTitle = document.createElement('h5');
+        instTitle.textContent = '1. Закреплённые инструменты';
+        instTitle.style.margin = '10px 0 6px 0';
+        printSheet.appendChild(instTitle);
+
+        let instTotal = 0;
+        const instTable = buildPrintTable(
+            [
+                { label: '№', align: 'center' },
+                { label: 'Инв. номер' },
+                { label: 'Наименование' },
+                { label: 'Категория' },
+                { label: 'Статус' },
+                { label: 'Стоимость', align: 'right' }
+            ],
+            tbody => {
+                if (lastLoadedData.instruments.length === 0) {
+                    const tr = document.createElement('tr');
+                    const td = addCell(tr, 'Нет закреплённых инструментов', 'center');
+                    td.colSpan = 6;
+                    tbody.appendChild(tr);
+                } else {
+                    lastLoadedData.instruments.forEach((item, idx) => {
+                        const price = Number(item.price) || 0;
+                        instTotal += price;
+                        const tr = document.createElement('tr');
+                        addCell(tr, String(idx + 1), 'center');
+                        addCell(tr, item.inv_number);
+                        addCell(tr, item.name);
+                        addCell(tr, item.category);
+                        addCell(tr, item.status);
+                        addCell(tr, formatRub(price), 'right');
                         tbody.appendChild(tr);
-    Используйте код с осторожностью.
-    } else {
+                    });
+
+                    const totalRow = document.createElement('tr');
+                    const labelCell = addCell(totalRow, 'Итого по инструментам:', 'right', true);
+                    labelCell.colSpan = 5;
+                    addCell(totalRow, formatRub(instTotal), 'right', true);
+                    tbody.appendChild(totalRow);
+                }
+            }
+        );
+        printSheet.appendChild(instTable);
+
+        const consTitle = document.createElement('h5');
+        consTitle.textContent = '2. Не списанные расходники и малоценка (в эксплуатации)';
+        consTitle.style.margin = '14px 0 6px 0';
+        printSheet.appendChild(consTitle);
+
+        let consTotal = 0;
+        const consTable = buildPrintTable(
+            [
+                { label: '№', align: 'center' },
+                { label: 'Наименование' },
+                { label: 'Кол-во', align: 'center' },
+                { label: 'Цена (ед.)', align: 'right' },
+                { label: 'Сумма', align: 'right' },
+                { label: 'Выдано', align: 'center' },
+                { label: 'Списание', align: 'center' }
+            ],
+            tbody => {
+                if (lastLoadedData.consumables.length === 0) {
+                    const tr = document.createElement('tr');
+                    const td = addCell(tr, 'Нет не списанных расходников', 'center');
+                    td.colSpan = 7;
+                    tbody.appendChild(tr);
+                } else {
     lastLoadedData.consumables.forEach((item, idx) => {
-    const unitPrice = Number(item.price) || 0;
-    const rowSum = Number(item.total_price) || 0;
-    consTotal += rowSum;
-    const tr = document.createElement('tr');
-    addCell(tr, String(idx + 1), 'center');
-    addCell(tr, item.name);
-    addCell(tr, item.quantity + ' шт.', 'center');
-    addCell(tr, formatRub(unitPrice), 'right');
-    addCell(tr, formatRub(rowSum), 'right');
-    addCell(tr, item.issued_at, 'center');
-    addCell(tr, 'до ' + item.write_off_at, 'center');
-    tbody.appendChild(tr);
-    });
-    const totalRow = document.createElement('tr');
-    const labelCell = addCell(totalRow, 'Итого по расходникам:', 'right', true);
-    labelCell.colSpan = 4;
-    addCell(totalRow, formatRub(consTotal), 'right', true);
-    const emptyCell = addCell(totalRow, '');
-    emptyCell.colSpan = 2;
-    tbody.appendChild(totalRow);
-    }
-    }
-    );
-    printSheet.appendChild(consTable);
-    // Общий итог
-    const grandTotalDiv = document.createElement('div');
-    grandTotalDiv.style.textAlign = 'right';
-    grandTotalDiv.style.fontWeight = 'bold';
-    grandTotalDiv.style.fontSize = '11.5pt';
-    grandTotalDiv.style.marginTop = '8px';
-    grandTotalDiv.textContent = 'Общая стоимость числящихся ТМЦ: ' + formatRub(instTotal + consTotal);
-    printSheet.appendChild(grandTotalDiv);
-    // Подписи
-    const sigDiv = document.createElement('div');
-    sigDiv.style.display = 'flex';
-    sigDiv.style.justifyContent = 'space-between';
-    sigDiv.style.marginTop = '32px';
-    const sig1 = document.createElement('div');
-    sig1.textContent = 'Кладовщик: _______________________';
-    const sig2 = document.createElement('div');
-    sig2.textContent = 'Сотрудник: _______________________';
-    sigDiv.appendChild(sig1);
-    sigDiv.appendChild(sig2);
-    printSheet.appendChild(sigDiv);
-    document.body.classList.add('printing-employee-sheet');
-    window.print();
-    document.body.classList.remove('printing-employee-sheet');
-    }
-    if (checkPrintBtn) {
-    checkPrintBtn.addEventListener('click', printEmployeeItems);
-    }
-    // Блокируем фокус основной страницы сразу при начале открытия окна
-    checkModal.addEventListener('show.bs.modal', function() {
-    window.isCheckModalOpen = true;
-    lastLoadedData = null;
-    checkRfidInput.value = '';
-    checkErrorAlert.classList.add('d-none');
-    checkResultsBox.classList.add('d-none');
-    if (checkPrintBtn) checkPrintBtn.classList.add('d-none');
-    });
-    checkModal.addEventListener('shown.bs.modal', function() {
-    focusRfidInput();
-    if (preselectedUserId) {
-    renderEmployeeData("{% url 'core:employee_active_items_api' %}?user_id=" + encodeURIComponent(preselectedUserId));
-    }
-    });
-    checkModal.addEventListener('hidden.bs.modal', function() {
-    window.isCheckModalOpen = false;
-    clearTimeout(scanTimer);
-    });
-    function fetchByRfid() {
-    clearTimeout(scanTimer);
-    const rfid = checkRfidInput.value.trim();
-    if (!rfid) return;
-    renderEmployeeData("{% url 'core:employee_active_items_api' %}?rfid=" + encodeURIComponent(rfid));
-    }
-    checkRfidBtn.addEventListener('click', fetchByRfid);
-    checkRfidInput.addEventListener('input', function() {
-    clearTimeout(scanTimer);
-    const val = this.value.trim();
-    if (val.length >= cardLength) {
-    fetchByRfid();
-    return;
-    }
-    if (!isDebug && val.length >= 4) {
-    scanTimer = setTimeout(fetchByRfid, 300);
-    }
-    });
-    checkRfidInput.addEventListener('keydown', function(e) {
-    if (e.key === 'Enter') {
-    e.preventDefault();
-    fetchByRfid();
-    }
-    });
-    document.addEventListener('keydown', function(e) {
-    if (!window.isCheckModalOpen || document.activeElement === checkRfidInput) return;
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
-    if (/^[0-9a-zA-Z]$/.test(e.key)) {
-    checkRfidInput.focus();
-    checkRfidInput.value += e.key;
-    checkRfidInput.dispatchEvent(new Event('input'));
-    e.preventDefault();
-    } else if (e.key === 'Enter' && checkRfidInput.value.trim().length > 0) {
-    e.preventDefault();
-    fetchByRfid();
-    }
-    });
-    });
-</script>
-} else {
-lastLoadedData.consumables.forEach((item, idx) => {
 const unitPrice = Number(item.price) || 0;
 const rowSum = Number(item.total_price) || 0;
 consTotal += rowSum;
@@ -494,7 +367,6 @@ tbody.appendChild(totalRow);
 }
 );
 printSheet.appendChild(consTable);
-// Общий итог
 const grandTotalDiv = document.createElement('div');
 grandTotalDiv.style.textAlign = 'right';
 grandTotalDiv.style.fontWeight = 'bold';
@@ -502,7 +374,6 @@ grandTotalDiv.style.fontSize = '11.5pt';
 grandTotalDiv.style.marginTop = '8px';
 grandTotalDiv.textContent = 'Общая стоимость числящихся ТМЦ: ' + formatRub(instTotal + consTotal);
 printSheet.appendChild(grandTotalDiv);
-// Подписи
 const sigDiv = document.createElement('div');
 sigDiv.style.display = 'flex';
 sigDiv.style.justifyContent = 'space-between';
@@ -521,7 +392,6 @@ document.body.classList.remove('printing-employee-sheet');
 if (checkPrintBtn) {
 checkPrintBtn.addEventListener('click', printEmployeeItems);
 }
-// Блокируем фокус основной страницы сразу при начале открытия окна
 checkModal.addEventListener('show.bs.modal', function() {
 window.isCheckModalOpen = true;
 lastLoadedData = null;
