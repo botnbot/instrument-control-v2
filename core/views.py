@@ -280,7 +280,7 @@ def issue_instrument(request):
 
     return render(request, 'core/instruments/issue_instrument.html',
                   {'user_to_assign': user_to_assign, 'rfid_error': rfid_error, 'available_instruments': available_instruments, 'debug': settings.DEBUG,
-                      'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10), })
+                   'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10), })
 
 
 # === Сдача инструмента ===
@@ -325,7 +325,7 @@ def return_instrument(request):
         user_instruments = Instrument.objects.filter(is_deleted=False, assigned_to=user_to_return).select_related('category')
 
     return render(request, 'core/instruments/return_instrument.html', {'user_to_return': user_to_return, 'rfid_error': rfid_error, 'user_instruments': user_instruments, 'debug': settings.DEBUG,
-        'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10), })
+                                                                       'rfid_card_length': getattr(settings, 'RFID_CARD_LENGTH', 10), })
 
 
 # === Перемещения ===
@@ -483,7 +483,7 @@ def backup_view(request):
             env['PGPASSWORD'] = settings.DATABASES['default']['PASSWORD']
 
             command = [pg_dump_path, "-h", settings.DATABASES['default']['HOST'], "-p", str(settings.DATABASES['default']['PORT']), "-U", settings.DATABASES['default']['USER'], "-F", "c", "-f",
-                str(backup_path), settings.DATABASES['default']['NAME']]
+                       str(backup_path), settings.DATABASES['default']['NAME']]
 
             subprocess.run(command, env=env, check=True)
 
@@ -553,7 +553,7 @@ def restore_view(request):
             env['PGPASSWORD'] = settings.DATABASES['default']['PASSWORD']
 
             command = [pg_restore_path, "-h", settings.DATABASES['default']['HOST'], "-p", str(settings.DATABASES['default']['PORT']), "-U", settings.DATABASES['default']['USER'], "-d",
-                settings.DATABASES['default']['NAME'], "--clean", "--if-exists", str(temp_dump_path)]
+                       settings.DATABASES['default']['NAME'], "--clean", "--if-exists", str(temp_dump_path)]
 
             subprocess.run(command, env=env, check=True)
             temp_dump_path.unlink()
@@ -794,16 +794,42 @@ def employee_active_items_api(request):
     instruments_qs = (Instrument.objects.filter(assigned_to=employee, is_deleted=False).exclude(status=Instrument.STATUS_WRITTEN_OFF).select_related('category').order_by('name'))
 
     instruments_data = [{'inv_number': inst.inventory_N, 'name': inst.name, 'category': inst.category.name if inst.category else '—', 'status': inst.get_status_display(),
-        'price': float(inst.price) if inst.price is not None else 0.0, } for inst in instruments_qs]
+                         'price': float(inst.price) if inst.price is not None else 0.0, } for inst in instruments_qs]
 
     consumables_qs = (ConsumableIssue.objects.filter(user=employee, is_written_off=False).select_related('consumable').order_by('write_off_at'))
 
     consumables_data = [
-        {'name': item.consumable.name, 'quantity': item.quantity, 'price': float(item.unit_price), 'total_price': float(item.total_price), 'issued_at': item.issued_at.strftime('%d.%m.%Y'),
-            'write_off_at': item.write_off_at.strftime('%d.%m.%Y') if item.write_off_at else '—', } for item in consumables_qs]
+        {
+            'id': item.pk,
+            'name': item.consumable.name,
+            'quantity': item.quantity,
+            'price': float(item.unit_price),
+            'total_price': float(item.total_price),
+            'issued_at': item.issued_at.strftime('%d.%m.%Y'),
+            'write_off_at': item.write_off_at.strftime('%d.%m.%Y') if item.write_off_at else '—',
+        }
+        for item in consumables_qs
+    ]
 
     emp_name = f"{employee.last_name} {employee.first_name}".strip() or employee.username
     if employee.position:
         emp_name += f" ({employee.position})"
 
     return JsonResponse({'employee': emp_name, 'instruments': instruments_data, 'consumables': consumables_data, })
+
+
+@login_required
+@require_POST
+def write_off_consumable_issue_api(request, pk):
+    if not is_storekeeper_or_admin(request.user):
+        return JsonResponse({'error': 'Нет прав доступа'}, status=403)
+
+    issue = get_object_or_404(ConsumableIssue, pk=pk)
+    if issue.is_written_off:
+        return JsonResponse({'error': 'Эта позиция уже списана.'}, status=400)
+
+    issue.is_written_off = True
+    issue.write_off_at = timezone.now()
+    issue.save(update_fields=['is_written_off', 'write_off_at'])
+
+    return JsonResponse({'ok': True})
