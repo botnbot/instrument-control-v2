@@ -821,7 +821,7 @@ def employee_active_items_api(request):
 @login_required
 @require_POST
 def write_off_consumable_issue_api(request, pk):
-    if not is_storekeeper_or_admin(request.user):
+    if not is_admin_or_superuser(request.user):
         return JsonResponse({'error': 'Нет прав доступа'}, status=403)
 
     issue = get_object_or_404(ConsumableIssue, pk=pk)
