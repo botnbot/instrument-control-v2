@@ -782,74 +782,6 @@ def employee_active_items_api(request):
         return JsonResponse({'error': 'Нет прав доступа'}, status=403)
 
     # Обновляем автосписание перед формированием списка
-    ConsumableIssue.objects.filter(is_written_off=False, write_off_at__lte=timezone.now(), ).update(is_written_off=True)
-
-    rfid = request.GET.get('rfid', '').strip()
-    user_id = request.GET.get('user_id', '').strip()
-
-    employee = None
-    if user_id:
-        employee = User.objects.filter(pk=user_id, is_active=True).first()
-    elif rfid:
-        stripped_rfid = rfid.lstrip('0')
-        padded_rfid = rfid.zfill(getattr(settings, 'RFID_CARD_LENGTH', 10))
-        employee = User.objects.filter(Q(rfid_card=rfid) | Q(rfid_card=stripped_rfid) | Q(rfid_card=padded_rfid), is_active=True, ).first()
-    else:
-        return JsonResponse({'error': 'Приложите карту сотрудника'}, status=400)
-
-    if not employee:
-        return JsonResponse({'error': f'Сотрудник с картой {rfid} не найден или неактивен.'}, status=404)
-
-    instruments_qs = (Instrument.objects.filter(assigned_to=employee, is_deleted=False).exclude(status=Instrument.STATUS_WRITTEN_OFF).select_related('category').order_by('name'))
-
-    instruments_data = [{'inv_number': inst.inventory_N, 'name': inst.name, 'category': inst.category.name if inst.category else '—', 'status': inst.get_status_display(),
-                         'price': float(inst.price) if inst.price is not None else 0.0, } for inst in instruments_qs]
-
-    consumables_qs = (ConsumableIssue.objects.filter(user=employee, is_written_off=False).select_related('consumable').order_by('write_off_at'))
-
-    consumables_data = [
-        {
-            'id': item.pk,
-            'name': item.consumable.name,
-            'quantity': item.quantity,
-            'price': float(item.unit_price),
-            'total_price': float(item.total_price),
-            'issued_at': item.issued_at.strftime('%d.%m.%Y'),
-            'write_off_at': item.write_off_at.strftime('%d.%m.%Y') if item.write_off_at else '—',
-        }
-        for item in consumables_qs
-    ]
-
-    emp_name = f"{employee.last_name} {employee.first_name}".strip() or employee.username
-    if employee.position:
-        emp_name += f" ({employee.position})"
-
-    return JsonResponse({'employee': emp_name, 'instruments': instruments_data, 'consumables': consumables_data, })
-
-
-@login_required
-@require_POST
-def write_off_consumable_issue_api(request, pk):
-    if not is_admin_or_superuser(request.user):
-        return JsonResponse({'error': 'Нет прав доступа'}, status=403)
-
-    issue = get_object_or_404(ConsumableIssue, pk=pk)
-    if issue.is_written_off:
-        return JsonResponse({'error': 'Эта позиция уже списана.'}, status=400)
-
-    issue.is_written_off = True
-    issue.write_off_at = timezone.now()
-    issue.save(update_fields=['is_written_off', 'write_off_at'])
-
-    return JsonResponse({'ok': True})
-
-
-@login_required
-def employee_active_items_api(request):
-    if not is_storekeeper_or_admin(request.user):
-        return JsonResponse({'error': 'Нет прав доступа'}, status=403)
-
-    # Автоматически списываем расходники с истёкшим сроком службы
     ConsumableIssue.objects.filter(
         is_written_off=False,
         write_off_at__lte=timezone.now(),
@@ -902,10 +834,10 @@ def employee_active_items_api(request):
 
     consumables_data = [
         {
-            'id': item.id,
+            'id': item.pk,
             'name': item.consumable.name,
             'quantity': item.quantity,
-            'price': float(item.consumable.price),
+            'price': float(item.unit_price),
             'total_price': float(item.total_price),
             'issued_at': item.issued_at.strftime('%d.%m.%Y'),
             'write_off_at': item.write_off_at.strftime('%d.%m.%Y') if item.write_off_at else '—',
@@ -939,4 +871,3 @@ def consumable_issue_write_off(request, pk):
     issue.save(update_fields=['is_written_off', 'write_off_at'])
 
     return JsonResponse({'status': 'ok'})
-
