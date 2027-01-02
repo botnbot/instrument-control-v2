@@ -6,125 +6,118 @@
     <div class="col-md-8">
         <div class="card shadow-sm">
             <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center">
-                <div class="container mt-4">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h2 class="mb-0">Сдача инструмента на склад</h2>
-                        <button class="btn btn-warning text-dark fw-semibold" data-bs-target="#checkEmployeeModal"
-                                data-bs-toggle="modal" type="button">
-                            Посмотреть, что числится за сотрудником
-                        </button>
-                    </div>
-                    <div class="d-flex gap-2">
-                        <button class="btn btn-sm btn-warning text-dark fw-semibold" data-bs-target="#checkEmployeeModal"
-                                data-bs-toggle="modal" type="button">
-                            Посмотреть, что числится за сотрудником
-                        </button>
-                        <a class="btn btn-sm btn-light" href="{% url 'core:instrument_list' %}">К списку</a>
-                    </div>
+                <h5 class="mb-0">Сдача инструмента на склад</h5>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-warning text-dark fw-semibold"
+                            data-bs-toggle="modal" data-bs-target="#checkEmployeeModal">
+                        Посмотреть, что числится за сотрудником
+                    </button>
+                    <a href="{% url 'core:instrument_list' %}" class="btn btn-sm btn-light">К списку</a>
                 </div>
+            </div>
 
-                <div class="card-body">
-                    <!-- Шаг 1: Идентификация сотрудника по карте -->
-                    <h6 class="fw-bold mb-2">1. Идентификация сотрудника</h6>
+            <div class="card-body">
+                <!-- Шаг 1: Идентификация сотрудника по карте -->
+                <h6 class="fw-bold mb-2">1. Идентификация сотрудника</h6>
 
-                    {% if rfid_error %}
+                {% if rfid_error %}
                     <div class="alert alert-danger">{{ rfid_error }}</div>
-                    {% endif %}
+                {% endif %}
 
-                    {% if not user_to_return %}
+                {% if not user_to_return %}
                     <div class="alert alert-secondary text-center mb-0">
                         <p class="text-muted mb-2">Приложите карту сотрудника к считывателю</p>
 
-                        <form autocomplete="off" id="rfid-search-form" method="post">
+                        <form method="post" id="rfid-search-form" autocomplete="off">
                             {% csrf_token %}
 
-                            <div %} %}style="position: absolute; left: -9999px; opacity: 0;" debug endif id="rfid-input-container" if not {% {%>
+                            <div id="rfid-input-container" {% if not debug %}style="position: absolute; left: -9999px; opacity: 0;"{% endif %}>
                                 <div class="row g-2 justify-content-center align-items-center">
                                     <div class="col-md-6">
-                                        <input autofocus class="form-control" id="rfid-card-input" name="rfid_card"
-                                               placeholder="Номер карты (для отладки)..." required type="text">
+                                        <input type="text" name="rfid_card" id="rfid-card-input" class="form-control"
+                                               placeholder="Номер карты (для отладки)..." autofocus required>
                                     </div>
                                     <div class="col-auto">
-                                        <button class="btn btn-primary" id="rfid-submit-btn" type="submit">Найти</button>
+                                        <button type="submit" class="btn btn-primary" id="rfid-submit-btn">Найти</button>
                                     </div>
                                 </div>
                             </div>
 
-                            <div class="d-none text-center my-2" id="rfid-loading-container">
+                            <div id="rfid-loading-container" class="d-none text-center my-2">
                                 <p class="text-secondary fw-bold small mb-1">Считывание карты...</p>
                                 <div class="progress mx-auto" style="height: 20px; max-width: 350px;">
-                                    <div aria-valuemax="100" aria-valuemin="0"
-                                         aria-valuenow="0" class="progress-bar progress-bar-striped progress-bar-animated bg-secondary" id="rfid-progress-bar" role="progressbar"
-                                         style="width: 0%;"></div>
+                                    <div id="rfid-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-secondary"
+                                         role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
                                 </div>
                             </div>
                         </form>
                     </div>
-                    {% else %}
+                {% else %}
                     <div class="alert alert-info mb-4 d-flex justify-content-between align-items-center">
                         <div>
                             <strong>Сотрудник:</strong> {{ user_to_return.last_name }} {{ user_to_return.first_name }}
                             {% if user_to_return.position %}({{ user_to_return.position }}){% endif %}
                         </div>
-                        <a class="btn btn-outline-primary btn-sm" href="{% url 'core:return_instrument' %}">Сменить сотрудника</a>
+                        <a href="{% url 'core:return_instrument' %}" class="btn btn-outline-primary btn-sm">Сменить сотрудника</a>
                     </div>
 
                     <!-- Шаг 2: Список инструментов, закреплённых за сотрудником -->
                     <h6 class="fw-bold mb-2">2. Инструменты у сотрудника</h6>
                     {% if user_instruments %}
-                    <div class="table-responsive">
-                        <table class="table table-striped align-middle mb-0">
-                            <thead>
-                            <tr>
-                                <th>Инв. номер</th>
-                                <th>Наименование</th>
-                                <th>Категория</th>
-                                <th class="text-end">Действие</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for inst in user_instruments %}
-                            <tr>
-                                <td>{{ inst.inventory_N }}</td>
-                                <td>{{ inst.name }}</td>
-                                <td>{{ inst.category.name|default:"—" }}</td>
-                                <td class="text-end">
-                                    <form class="d-inline" method="post">
-                                        {% csrf_token %}
-                                        <input name="instrument_id" type="hidden" value="{{ inst.pk }}">
-                                        <button class="btn btn-sm btn-success" type="submit">Принять на склад</button>
-                                    </form>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
+                        <div class="table-responsive">
+                            <table class="table table-striped align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Инв. номер</th>
+                                        <th>Наименование</th>
+                                        <th>Категория</th>
+                                        <th class="text-end">Действие</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for inst in user_instruments %}
+                                    <tr>
+                                        <td>{{ inst.inventory_N }}</td>
+                                        <td>{{ inst.name }}</td>
+                                        <td>{{ inst.category.name|default:"—" }}</td>
+                                        <td class="text-end">
+                                            <form method="post" class="d-inline">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="instrument_id" value="{{ inst.pk }}">
+                                                <button type="submit" class="btn btn-sm btn-success">Принять на склад</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
                     {% else %}
-                    <p class="text-muted mb-0">За этим сотрудником не числится выданного инструмента.</p>
+                        <p class="text-muted mb-0">За этим сотрудником не числится выданного инструмента.</p>
                     {% endif %}
-                    {% endif %}
-                </div>
+                {% endif %}
             </div>
         </div>
     </div>
+</div>
 
-    {% include "core/includes/check_employee_modal.html" %}
+{% include "core/includes/check_employee_modal.html" %}
 
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            const rfidForm = document.getElementById('rfid-search-form');
-            const cardInput = document.getElementById('rfid-card-input');
-            const loadingContainer = document.getElementById('rfid-loading-container');
-            const rfidSubmitBtn = document.getElementById('rfid-submit-btn');
-            const progressBar = document.getElementById('rfid-progress-bar');
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const rfidForm = document.getElementById('rfid-search-form');
+    const cardInput = document.getElementById('rfid-card-input');
+    const loadingContainer = document.getElementById('rfid-loading-container');
+    const rfidSubmitBtn = document.getElementById('rfid-submit-btn');
+    const progressBar = document.getElementById('rfid-progress-bar');
 
-            const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
-            const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
-            const hasUser = "{{ user_to_return|yesno:'true,false' }}" === "true";
-            let isSubmittingRfid = false;
+    const isDebug = "{{ debug|yesno:'true,false' }}" === "true";
+    const cardLength = parseInt("{{ rfid_card_length|default:10 }}", 10);
+    const hasUser = "{{ user_to_return|yesno:'true,false' }}" === "true";
+    let isSubmittingRfid = false;
 
-if (!isDebug) {
+    if (cardInput && rfidForm && !hasUser) {
+        if (!isDebug) {
             cardInput.focus();
             document.addEventListener('click', function(e) {
                 if (!window.isCheckModalOpen && !isSubmittingRfid && e.target.tagName !== 'A' && e.target.tagName !== 'BUTTON') {
@@ -148,79 +141,30 @@ if (!isDebug) {
             }
         }
 
-            if (cardInput && rfidForm && !hasUser) {
-                if (!isDebug) {
-                document.addEventListener('click', function(e) {
-                if (!window.isCheckModalOpen && !e.target.closest('.modal') &&
-                    !promptBox.classList.contains('d-none') && !isSubmitting &&
-                    e.target !== searchInput && e.target !== qtyInput && !dropdown.contains(e.target)) {
-                    cardInput.focus({ preventScroll: true });
-                }
-            });
-
-            cardInput.addEventListener('input', function() {
-                const val = this.value.trim();
-                if (!isSubmitting && !window.isCheckModalOpen && val.length >= cardLength) {
-                    this.value = val;
-                    submitWithAnimation();
-                }
-            });
-
-            const checkModal = document.getElementById('checkEmployeeModal');
-            if (checkModal) {
-                checkModal.addEventListener('hidden.bs.modal', function() {
-                    if (!promptBox.classList.contains('d-none') && !isSubmitting) {
-                        cardInput.focus({ preventScroll: true });
-                    }
-                });
-            }
-                    cardInput.focus();
-                    document.addEventListener('click', function(e) {
-                        if (!window.isCheckModalOpen && !isSubmittingRfid && e.target.tagName !== 'A' && e.target.tagName !== 'BUTTON') {
-                            cardInput.focus();
-                        }
-                    });
-
-                    cardInput.addEventListener('input', function() {
-                        if (!window.isCheckModalOpen && !isSubmittingRfid && this.value.trim().length >= cardLength) {
-                            showLoadingAndSubmit();
-                        }
-                    });
-
-                    const checkModal = document.getElementById('checkEmployeeModal');
-                    if (checkModal) {
-                        checkModal.addEventListener('hidden.bs.modal', function() {
-                            if (!isSubmittingRfid) {
-                                cardInput.focus();
-                            }
-                        });
-                    }
-                }
-
-                rfidForm.addEventListener('submit', function(e) {
-                    if (!isDebug && !isSubmittingRfid) {
-                        e.preventDefault();
-                        showLoadingAndSubmit();
-                    }
-                });
-            }
-
-            function showLoadingAndSubmit() {
-                isSubmittingRfid = true;
-                if (rfidSubmitBtn) rfidSubmitBtn.classList.add('d-none');
-                if (loadingContainer) loadingContainer.classList.remove('d-none');
-
-                let width = 0;
-                const interval = setInterval(function() {
-                    if (width >= 100) {
-                        clearInterval(interval);
-                        rfidForm.submit();
-                    } else {
-                        width += 4;
-                        if (progressBar) progressBar.style.width = width + '%';
-                    }
-                }, 40);
+        rfidForm.addEventListener('submit', function(e) {
+            if (!isDebug && !isSubmittingRfid) {
+                e.preventDefault();
+                showLoadingAndSubmit();
             }
         });
-    </script>
-    {% endblock %}
+    }
+
+    function showLoadingAndSubmit() {
+        isSubmittingRfid = true;
+        if (rfidSubmitBtn) rfidSubmitBtn.classList.add('d-none');
+        if (loadingContainer) loadingContainer.classList.remove('d-none');
+
+        let width = 0;
+        const interval = setInterval(function() {
+            if (width >= 100) {
+                clearInterval(interval);
+                rfidForm.submit();
+            } else {
+                width += 4;
+                if (progressBar) progressBar.style.width = width + '%';
+            }
+        }, 40);
+    }
+});
+</script>
+{% endblock %}
