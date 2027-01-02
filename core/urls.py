@@ -47,5 +47,6 @@ urlpatterns = [
     path('consumables/issue/', views.consumable_issue, name='consumable_issue'),
     path('api/employee-active-items/', views.employee_active_items_api, name='employee_active_items_api'),
     path('api/consumable-issues/<int:pk>/write-off/', views.write_off_consumable_issue_api, name='write_off_consumable_issue_api'),
-
+    path('api/employee-active-items/', views.employee_active_items_api, name='employee_active_items_api'),
+    path('consumables/issue/<int:pk>/write-off/', views.consumable_issue_write_off, name='consumable_issue_write_off'),
 ]

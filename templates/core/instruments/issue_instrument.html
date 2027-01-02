@@ -2,19 +2,14 @@
 {% block title %}Выдача инструмента{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center mt-4">
-    <div class="col-md-8">
-        <div class="card shadow-sm">
-            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
-                <h5 class="mb-0">Выдача инструмента</h5>
-                <div class="d-flex gap-2">
-                    <button type="button" class="btn btn-sm btn-warning text-dark fw-semibold"
-                            data-bs-toggle="modal" data-bs-target="#checkEmployeeModal">
-                        Посмотреть, что числится за сотрудником
-                    </button>
-                    <a href="{% url 'core:instrument_list' %}" class="btn btn-sm btn-light">К списку</a>
-                </div>
-            </div>
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="mb-0">Выдача инструмента</h2>
+        <button type="button" class="btn btn-warning text-dark fw-semibold"
+                data-bs-toggle="modal" data-bs-target="#checkEmployeeModal">
+            Посмотреть, что числится за сотрудником
+        </button>
+    </div>
 
             <div class="card-body">
                 <!-- Шаг 1: Идентификация сотрудника по карте -->
